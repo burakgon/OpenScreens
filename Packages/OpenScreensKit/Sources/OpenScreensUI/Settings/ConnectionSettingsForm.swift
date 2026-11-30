@@ -100,14 +100,8 @@ struct ConnectionSettingsForm: View {
                 Text("\(settings.quality.summary) Fit This Display works with a server that has a desktop of its own to resize, such as TigerVNC. A server that shares a real screen keeps that screen's size.")
             }
         }
-        .onChange(of: settings.quality) { _, quality in
-            // Keep dependent options valid for the chosen mode.
-            if kind.isApple, quality != .highPerformance {
-                settings.resolution = .remote
-                if settings.displays == .twoVirtual {
-                    settings.displays = .single
-                }
-            }
+        .onChange(of: settings.quality) {
+            settings.fitOptionsToQuality(on: kind)
         }
         .onChange(of: settings.displays) { _, layout in
             switch layout {

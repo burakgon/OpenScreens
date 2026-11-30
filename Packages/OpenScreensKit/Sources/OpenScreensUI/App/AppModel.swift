@@ -370,6 +370,30 @@ public final class SessionManager {
         return session
     }
 
+    /// A session that tries a saved computer with other settings, for
+    /// ``ConnectionCheck``. It is not among ``sessions``, so no window opens
+    /// for it, and it is not saved, so it writes nothing to the library and
+    /// keeps no picture of the screen.
+    ///
+    /// End it with `end()`, never with ``close(_:)``: closing a session that
+    /// is not saved removes the passwords stored for its computer, which
+    /// are the saved computer's.
+    func trialSession(of computer: Computer, with settings: ConnectionSettings) -> RemoteSession {
+        var trial = computer
+        trial.settings = settings
+        return RemoteSession(
+            computer: trial,
+            isSaved: false,
+            persistsSettings: false,
+            library: library,
+            credentials: credentials,
+            settings: self.settings,
+            sshKeys: sshKeys,
+            knownHosts: knownHosts,
+            trustedServers: trustedServers,
+            previews: PreviewStore(directory: nil))
+    }
+
     /// Opens a session to an address that is not in the library.
     @discardableResult
     public func open(_ target: ConnectionTarget) -> RemoteSession {

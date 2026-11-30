@@ -14,6 +14,7 @@ public struct LibraryView: View {
     @State private var searchText = ""
     @State private var selection = Set<Computer.ID>()
     @State private var editor: ComputerEditor.Request?
+    @State private var connectionCheck: ConnectionCheck?
     @State private var showsQuickConnect = false
     @State private var pendingDeletion: Set<Computer.ID> = []
     @State private var showsDeleteConfirmation = false
@@ -48,6 +49,9 @@ public struct LibraryView: View {
         .searchable(text: $searchText, prompt: "Search Computers")
         .sheet(item: $editor) { request in
             ComputerEditor(request: request)
+        }
+        .sheet(item: $connectionCheck) { check in
+            ConnectionCheckView(check: check)
         }
         .sheet(isPresented: $showsQuickConnect) {
             QuickConnectView { target in
@@ -307,6 +311,7 @@ public struct LibraryView: View {
             connect: { computer, configure in connect(to: computer, configure: configure) },
             open: { connect(to: $0) },
             browseFiles: { browseFiles(on: $0) },
+            checkConnection: { connectionCheck = ConnectionCheck(computer: $0, model: model) },
             edit: { editor = .edit($0) },
             delete: { requestDeletion($0) },
             add: { addComputer($0) })
@@ -404,6 +409,8 @@ struct LibraryActions {
     var open: (ConnectionTarget) -> Void = { _ in }
     /// Shows a computer's files.
     var browseFiles: (Computer) -> Void = { _ in }
+    /// Tries a computer in each of its modes.
+    var checkConnection: (Computer) -> Void = { _ in }
     var edit: (Computer) -> Void = { _ in }
     var delete: (Set<Computer.ID>) -> Void = { _ in }
     var add: (Computer?) -> Void = { _ in }

@@ -72,6 +72,10 @@ to the same Macs. What OpenScreens adds:
   desktop of its own, such as TigerVNC, makes it the size of your window
   or screen as well. A Standard session whose picture arrives and cannot
   be drawn goes on in Full Quality by itself, and its Mode menu says why.
+- **Check Connection** tries a computer in each of its modes, one after
+  another, with a connection that only watches. It says which modes show
+  the screen, how soon and with how much data, and keeps the first that
+  works if you ask it to.
 - Zoom, pan, fit, fill and actual size. A reconnect picks up where it left
   off, with the last picture still faintly there.
 

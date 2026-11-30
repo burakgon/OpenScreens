@@ -165,6 +165,13 @@ struct ComputerMenu: View {
             actions.browseFiles(computer)
         }
 
+        // A second connection beside an open one would be checking the
+        // remote computer while it is busy with the first.
+        Button("Check Connection…", systemImage: "stethoscope") {
+            actions.checkConnection(computer)
+        }
+        .disabled(model.sessions.session(for: computer.id) != nil)
+
         Divider()
 
         Button("Edit…", systemImage: "pencil") {

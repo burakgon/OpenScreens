@@ -184,6 +184,17 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
         }
     }
 
+    /// Keeps the options that depend on the mode valid for it: a Mac has a
+    /// desktop that follows the window, and two virtual displays, in High
+    /// Performance only.
+    public mutating func fitOptionsToQuality(on kind: ComputerKind) {
+        guard kind.isApple, quality != .highPerformance else { return }
+        resolution = .remote
+        if displays == .twoVirtual {
+            displays = .single
+        }
+    }
+
     /// Sensible starting settings for a kind of computer. Only Macs can use
     /// High Performance, so everything else starts in Standard. The desktop
     /// is asked to fit either way: a VNC server that can resize its desktop
