@@ -70,7 +70,8 @@ to the same Macs. What OpenScreens adds:
 - **Standard and Full Quality** modes for every Mac, and for Windows, Linux
   and Raspberry Pi computers running a VNC server. A VNC server with a
   desktop of its own, such as TigerVNC, makes it the size of your window
-  or screen as well.
+  or screen as well. A Standard session whose picture arrives and cannot
+  be drawn goes on in Full Quality by itself, and its Mode menu says why.
 - Zoom, pan, fit, fill and actual size. A reconnect picks up where it left
   off, with the last picture still faintly there.
 

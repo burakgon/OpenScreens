@@ -22,17 +22,24 @@ public final class RFBTestServer: @unchecked Sendable {
         public var password: String?
         /// Accept connections from other machines, not only this one.
         public var allowsRemoteConnections: Bool
+        /// Answer a client that accepts Tight with Tight pictures it cannot
+        /// draw, as often as it asks: how a server looks whose pictures a
+        /// client cannot decode. A client that does not accept Tight gets
+        /// the screen in Raw as usual.
+        public var sendsUndrawableTight: Bool
 
         public init(
             name: String = "OpenScreens Demo",
             port: UInt16 = 0,
             password: String? = nil,
-            allowsRemoteConnections: Bool = false
+            allowsRemoteConnections: Bool = false,
+            sendsUndrawableTight: Bool = false
         ) {
             self.name = name
             self.port = port
             self.password = password
             self.allowsRemoteConnections = allowsRemoteConnections
+            self.sendsUndrawableTight = sendsUndrawableTight
         }
     }
 
@@ -295,6 +302,7 @@ private final class Client: @unchecked Sendable {
     private var isClosed = false
 
     private var pixelFormat = PixelFormat.native
+    private var acceptsTight = false
     private var isDirty = true
     private var pendingRequest: (x: Int, y: Int, width: Int, height: Int)?
 
@@ -491,6 +499,7 @@ private final class Client: @unchecked Sendable {
                     let count = Int(Self.uint16(header, at: 1))
                     self.read(count * 4) { body in
                         let encodings = (0..<count).map { Int32(bitPattern: Self.uint32(body, at: $0 * 4)) }
+                        self.acceptsTight = encodings.contains(7)
                         self.server.record(.setEncodings(encodings))
                         self.readMessage()
                     }
@@ -550,13 +559,25 @@ private final class Client: @unchecked Sendable {
         let height = min(request.height, server.height - y)
         guard width > 0, height > 0 else { return }
         pendingRequest = nil
-        isDirty = false
 
         var message = Data([0, 0, 0, 1])
         message.append(Self.bigEndian(UInt16(x)))
         message.append(Self.bigEndian(UInt16(y)))
         message.append(Self.bigEndian(UInt16(width)))
         message.append(Self.bigEndian(UInt16(height)))
+        if configuration.sendsUndrawableTight, acceptsTight {
+            // Tight's JPEG compression (control 0x90) with a one-byte compact
+            // length, then bytes that are no JPEG. The client can find where
+            // the rectangle ends and cannot draw it. The screen stays dirty,
+            // so every request gets another one.
+            let notAPicture = Data("not a JPEG".utf8)
+            message.append(Self.bigEndian(UInt32(7)))
+            message.append(contentsOf: [0x90, UInt8(notAPicture.count)])
+            message.append(notAPicture)
+            send(message)
+            return
+        }
+        isDirty = false
         message.append(Self.bigEndian(UInt32(0))) // Raw
         let native = server.copyRegion(x: x, y: y, width: width, height: height)
         message.append(pixelFormat.convert(native))

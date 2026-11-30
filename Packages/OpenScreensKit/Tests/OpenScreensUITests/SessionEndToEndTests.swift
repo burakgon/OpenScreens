@@ -14,10 +14,13 @@ struct SessionEndToEndTests {
     private func makeSession(
         password: String? = nil,
         image: CGImage? = DemoDesktop.testCard(),
+        sendsUndrawableTight: Bool = false,
         configure: (inout Computer) -> Void = { _ in }
     ) async throws -> (RemoteSession, RFBTestServer, AppModel) {
         let image = try #require(image)
-        let server = RFBTestServer(image: image, configuration: .init(password: password))
+        let server = RFBTestServer(
+            image: image,
+            configuration: .init(password: password, sendsUndrawableTight: sendsUndrawableTight))
         let port = try await server.start()
 
         // Named by a path in the temporary directory: a plain name would
@@ -76,6 +79,28 @@ struct SessionEndToEndTests {
         #expect(pixels.isClose(to: (0, 255, 0), atX: 280, y: 30))       // top right: green
         #expect(pixels.isClose(to: (0, 0, 255), atX: 40, y: 170))       // bottom left: blue
         #expect(pixels.isClose(to: (255, 255, 255), atX: 280, y: 170))  // bottom right: white
+    }
+
+    /// Pictures that arrive and cannot be drawn leave a session connected
+    /// and black. Standard gives up on them, continues in Full Quality, whose
+    /// plainer encodings are drawn, and says why.
+    @Test func picturesThatCannotBeDrawnMoveStandardToFullQuality() async throws {
+        let (session, server, model) = try await makeSession(sendsUndrawableTight: true)
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        #expect(session.settings.quality == .standard)
+        session.start()
+
+        #expect(await waitUntil { session.activeQuality == .fullQuality && session.phase == .connected })
+        #expect(session.fallbackReason?.hasPrefix("pictures sent as Tight could not be drawn") == true)
+        #expect(session.engine.framebufferPictureCounts.notDrawn == 0)
+        #expect(await waitUntil { session.engine.framebufferPictureCounts.drawn > 0 })
+        let image = try #require(session.screenshot())
+        #expect(try #require(Pixels(image)).isClose(to: (255, 0, 0), atX: 40, y: 30))
+        // Only for this session: the computer keeps the mode it was given.
+        #expect(model.library.computer(session.computer.id)?.settings.quality == .standard)
     }
 
     /// A session keeps a picture of the screen it showed for the computer's

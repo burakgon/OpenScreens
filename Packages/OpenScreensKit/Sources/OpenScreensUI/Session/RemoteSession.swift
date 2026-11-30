@@ -275,7 +275,9 @@ public final class RemoteSession: Identifiable {
             // Its picture travels over UDP, which a tunnel does not carry.
             return "High Performance is not available through an SSH tunnel."
         }
-        return engine.highPerformanceFallbackReason
+        // The later of the two: pictures that could not be drawn can follow
+        // a fall back from High Performance, never the other way round.
+        return engine.undrawablePicturesReason ?? engine.highPerformanceFallbackReason
     }
 
     /// Size of the remote screen being shown, in remote pixels.

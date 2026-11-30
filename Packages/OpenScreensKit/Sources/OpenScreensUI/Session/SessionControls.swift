@@ -23,7 +23,7 @@ struct QualityMenuItems: View {
         .pickerStyle(.inline)
 
         if let reason = session.fallbackReason {
-            Section("Running in Standard") {
+            Section("Running in \(session.activeQuality.title)") {
                 Text(reason)
             }
         }
