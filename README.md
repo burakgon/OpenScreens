@@ -312,6 +312,14 @@ To try a change against real servers, `scripts/compat-lab/lab.sh test` starts
 TigerVNC, x11vnc and wayvnc in a container and runs a session against each.
 It needs Docker, and [its own page](scripts/compat-lab/README.md) says more.
 
+To try a real Mac in each mode, as **Check Connection** does, and print which
+modes show its screen:
+
+```sh
+VNC_TEST_HOST=... VNC_TEST_USERNAME=... VNC_TEST_PASSWORD='...' \
+  swift test --package-path Packages/OpenScreensKit --filter ConnectionCheckLiveTests
+```
+
 ## How it is put together
 
 ```
