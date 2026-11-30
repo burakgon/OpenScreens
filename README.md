@@ -352,8 +352,8 @@ how it gets decided.
 Mac lowers the bitrate and then the resolution as the connection gets
 worse, the way it does for Apple's own app; the statistics overlay shows
 both as it happens. When the connection is slow or drops packets, Standard
-is the better choice: it runs over TCP, works through SSH tunnels and VPNs,
-and with **Thousands of Colours** sends about half as much.
+is the better choice: it runs over TCP and works through SSH tunnels and
+VPNs.
 
 **Where is the iPhone app?** Not on the App Store yet. Until the TestFlight
 beta opens it can be [built from source](#building-from-source), which

@@ -171,6 +171,19 @@ public struct ConnectionSettings: Codable, Hashable, Sendable {
         moreSpace ? CGSize(width: 1024, height: 600) : CGSize(width: 720, height: 600)
     }
 
+    /// Whether ``colorDepth`` is used for a computer of `kind` in the chosen
+    /// mode. High Performance is video. A Mac in Standard sends its own
+    /// adaptive picture, which is drawn in Millions of Colours only: asked
+    /// for Thousands, it sent that picture all the same, and none of it
+    /// could be drawn.
+    public func usesColorDepth(on kind: ComputerKind) -> Bool {
+        switch quality {
+        case .highPerformance: false
+        case .standard: !kind.isApple
+        case .fullQuality: true
+        }
+    }
+
     /// Sensible starting settings for a kind of computer. Only Macs can use
     /// High Performance, so everything else starts in Standard. The desktop
     /// is asked to fit either way: a VNC server that can resize its desktop
@@ -344,7 +357,8 @@ public enum ScalingMode: String, Codable, CaseIterable, Identifiable, Sendable {
 public enum ColorDepth: String, Codable, CaseIterable, Identifiable, Sendable {
     /// 24-bit colour.
     case full
-    /// 15-bit colour. Roughly halves the bandwidth of Standard connections.
+    /// 15-bit colour. Roughly halves the bandwidth of Standard connections
+    /// to VNC servers. Where it is used: ``ConnectionSettings/usesColorDepth(on:)``.
     case thousands
 
     public var id: Self { self }

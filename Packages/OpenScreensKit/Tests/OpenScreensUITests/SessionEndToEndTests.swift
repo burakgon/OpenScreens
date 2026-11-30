@@ -378,6 +378,26 @@ struct SessionEndToEndTests {
         #expect(await server.waitForEvents { $0.contains(.disconnected) })
         #expect(model.sessions.sessions.isEmpty)
     }
+
+    /// A Mac asked for Thousands of Colours in Standard sent its adaptive
+    /// picture all the same, which is drawn in Millions only, and the
+    /// session stayed black; High Performance falls back to that Standard.
+    /// A Thousands saved for a Mac is used in Full Quality only, and for
+    /// other computers wherever there is a picture to draw rectangle by
+    /// rectangle.
+    @Test func thousandsOfColoursAreUsedOnlyWhereTheyCanBeDrawn() {
+        func bitsPerPixel(_ kind: ComputerKind, _ quality: QualityMode) -> UInt8? {
+            var computer = Computer(name: "Test", host: "test.local", kind: kind)
+            computer.settings.colorDepth = .thousands
+            computer.settings.quality = quality
+            return RemoteSession.configuration(for: computer).preferredPixelFormat?.bitsPerPixel
+        }
+        #expect(bitsPerPixel(.mac, .highPerformance) == nil)
+        #expect(bitsPerPixel(.mac, .standard) == nil)
+        #expect(bitsPerPixel(.mac, .fullQuality) == 16)
+        #expect(bitsPerPixel(.linux, .standard) == 16)
+        #expect(bitsPerPixel(.linux, .fullQuality) == 16)
+    }
 }
 
 /// Read access to an image's pixels, for assertions.

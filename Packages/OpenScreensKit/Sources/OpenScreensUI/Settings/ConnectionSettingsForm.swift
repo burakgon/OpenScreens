@@ -79,7 +79,7 @@ struct ConnectionSettingsForm: View {
                 }
             }
 
-            if !isHighPerformance {
+            if settings.usesColorDepth(on: kind) {
                 Picker("Colours", selection: $settings.colorDepth) {
                     ForEach(ColorDepth.allCases) { depth in
                         Text(depth.title).tag(depth)

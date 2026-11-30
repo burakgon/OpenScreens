@@ -1512,8 +1512,12 @@ public final class RemoteSession: Identifiable {
         case .allCombined: .allDisplaysCombined
         case .twoVirtual: .twoVirtualDisplays
         }
+        // A Thousands chosen for one mode stays out of the modes it is not
+        // used in, which keeps it out of the Standard that High Performance
+        // falls back to as well.
+        let thousands = settings.colorDepth == .thousands && settings.usesColorDepth(on: computer.kind)
         var configuration = VNCConfiguration(
-            preferredPixelFormat: settings.colorDepth == .thousands ? .rgb555 : nil,
+            preferredPixelFormat: thousands ? .rgb555 : nil,
             videoQualityMode: quality,
             displaySizingMode: settings.resolution == .matchWindow ? .matchClient : .remoteDisplay,
             displayMode: displayMode,
