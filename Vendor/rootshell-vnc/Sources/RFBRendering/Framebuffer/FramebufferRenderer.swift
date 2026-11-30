@@ -34,6 +34,10 @@ public struct FramebufferRenderBatchResult: @unchecked Sendable {
     /// Non-nil only when this update carried a Cursor pseudo-encoding rect.
     public let cursorUpdate: RemoteCursorUpdate?
     public let issues: [String]
+    /// The rectangles a decoder turned down, by their position in the
+    /// batch, with why. Read alongside the batch by a caller that tells a
+    /// picture that keeps failing from one that failed once.
+    public let failedRects: [Int: String]
 }
 
 // MARK: - FramebufferRenderer
@@ -106,8 +110,9 @@ public final class FramebufferRenderer: @unchecked Sendable {
         var resizedHeight: UInt16?
         var cursorUpdate: RemoteCursorUpdate?
         var issues: [String] = []
+        var failedRects: [Int: String] = [:]
 
-        for (rect, data) in rects {
+        for (index, (rect, data)) in rects.enumerated() {
             switch rect.encoding {
             case .copyRect:
                 guard data.count >= 4 else {
@@ -163,6 +168,7 @@ public final class FramebufferRenderer: @unchecked Sendable {
                 do {
                     try applyRect(rect: rect, data: data)
                 } catch {
+                    failedRects[index] = error.localizedDescription
                     issues.append(
                         "Failed to apply rect (\(rect.encoding)): "
                             + error.localizedDescription)
@@ -175,7 +181,8 @@ public final class FramebufferRenderer: @unchecked Sendable {
             resizedWidth: resizedWidth,
             resizedHeight: resizedHeight,
             cursorUpdate: cursorUpdate,
-            issues: issues)
+            issues: issues,
+            failedRects: failedRects)
     }
 
     /// Apply a CopyRect (data contains srcX, srcY as 2 UInt16s).

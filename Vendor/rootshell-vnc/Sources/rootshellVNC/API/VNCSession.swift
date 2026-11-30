@@ -302,17 +302,24 @@ enum StandardFramebufferPresentationPolicy {
         _ rects: [(FramebufferRect, Data)]
     ) -> Bool {
         rects.contains { rect, payload in
-            if rect.encoding == .appleMultiVariantScreenshare {
-                guard payload.count >= 5 else { return false }
-                let messageType = payload[payload.startIndex + 4]
-                return messageType == 0 || messageType == 1
-            }
-            switch rect.encoding {
-            case .raw, .zlib, .zrle, .tight, .copyRect:
-                return true
-            default:
-                return false
-            }
+            rect.encoding == .copyRect || decodesPixels(rect, payload: payload)
+        }
+    }
+
+    /// Whether a rectangle brings pixels for a decoder to draw: not a copy
+    /// of pixels already there, and not one of Apple's adaptive messages
+    /// that carry quantization tables only.
+    static func decodesPixels(_ rect: FramebufferRect, payload: Data) -> Bool {
+        if rect.encoding == .appleMultiVariantScreenshare {
+            guard payload.count >= 5 else { return false }
+            let messageType = payload[payload.startIndex + 4]
+            return messageType == 0 || messageType == 1
+        }
+        switch rect.encoding {
+        case .raw, .zlib, .zrle, .tight:
+            return true
+        default:
+            return false
         }
     }
 }
@@ -788,6 +795,19 @@ public final class VNCSession {
     /// saved connection keeps High Performance; the next connect tries it again.
     public private(set) var highPerformanceFallbackReason: String?
 
+    /// Why the picture is not shown although it arrives, if that has
+    /// happened: its rectangles kept failing to decode. A session in
+    /// Standard then continues in Full Quality, whose encodings are the
+    /// plainest. Cleared by `connect` and `reconnect(with:)`, since it is
+    /// about the configuration they replace.
+    public private(set) var undrawablePicturesReason: String?
+
+    /// Rectangles of picture drawn and turned down on the current
+    /// connection. Not observed: read it when it is wanted.
+    public var framebufferPictureCounts: FramebufferPictureCounts {
+        undrawablePictureTracker.counts
+    }
+
     /// Clipboard controls negotiated for this connection: Apple's native
     /// pasteboard commands, or ExtendedClipboard request and notify.
     public private(set) var supportsRemoteClipboardRequest = false
@@ -1164,6 +1184,8 @@ public final class VNCSession {
     @ObservationIgnored
     private var initialFramePresentationTracker =
         StandardInitialFramePresentationTracker()
+    @ObservationIgnored
+    private var undrawablePictureTracker = UndrawablePictureTracker()
     /// A zero-sized ServerInit lets Apple display records build the usable
     /// standard-mode union incrementally until a stronger resize source wins.
     @ObservationIgnored
@@ -1344,6 +1366,7 @@ public final class VNCSession {
         automaticRecoveryDeclined = false
         endedByRemoteUser = false
         highPerformanceFallbackReason = nil
+        undrawablePicturesReason = nil
         connectionState = .connecting
         connectionPhaseDescription = String(localized: "Opening connection…", bundle: .module)
         activeCredentials = credentials
@@ -1522,6 +1545,7 @@ public final class VNCSession {
         consecutiveMediaStreamRestarts = 0
         automaticRecoveryDeclined = false
         endedByRemoteUser = false
+        undrawablePicturesReason = nil
 
         // Mirror the proven media-bootstrap recovery path: close the old
         // transport while the reconnect task performs ordered cleanup and
@@ -2669,6 +2693,19 @@ public final class VNCSession {
               self.renderer === renderer else { return false }
         if carriesFramebufferPixels && initialFramePresentationAllowed {
             standardFramebufferHasPresentablePixels = true
+        }
+        // High Performance shows video; its rectangles are not the picture.
+        if configuration.videoQualityMode != .adaptive {
+            let pictures = renderRects.indices.compactMap {
+                index -> (encoding: Encoding, failure: String?)? in
+                let (rect, payload) = renderRects[index]
+                guard StandardFramebufferPresentationPolicy.decodesPixels(
+                    rect, payload: payload) else { return nil }
+                return (rect.encoding, result.failedRects[index])
+            }
+            if let reason = undrawablePictureTracker.ingest(pictures) {
+                picturesCannotBeDrawn(reason)
+            }
         }
         let renderFinished = DispatchTime.now().uptimeNanoseconds
         let renderMilliseconds = (renderFinished &- renderStarted) / 1_000_000
@@ -3952,6 +3989,24 @@ public final class VNCSession {
         return true
     }
 
+    /// Pictures that keep arriving and cannot be drawn leave the session
+    /// connected and black. Standard continues in Full Quality, whose
+    /// encodings are the plainest and are drawn at any depth. Where there is
+    /// nothing plainer to go to, the reason is still made known.
+    private func picturesCannotBeDrawn(_ reason: String) {
+        if configuration.videoQualityMode == .standard {
+            var fullQuality = configuration
+            fullQuality.videoQualityMode = .fullQuality
+            if reconnect(with: fullQuality) {
+                undrawablePicturesReason = reason
+                logger.warning("Continuing in Full Quality: \(reason)")
+                return
+            }
+        }
+        undrawablePicturesReason = reason
+        logger.error("The picture cannot be drawn: \(reason)")
+    }
+
     private func establishTransport(credentials: VNCCredentials) async throws {
         // A custom transport is built fresh here for every attempt: the
         // reconnect loop lands on this path per retry, and the provider
@@ -4312,6 +4367,7 @@ public final class VNCSession {
         trailingSnapshotTask?.cancel()
         trailingSnapshotTask = nil
         initialFramePresentationTracker.reset()
+        undrawablePictureTracker = UndrawablePictureTracker()
         standardFramebufferHasPresentablePixels = false
         lastImagePublishNanos = 0
         deferredFramebufferRects.removeAll(keepingCapacity: true)
