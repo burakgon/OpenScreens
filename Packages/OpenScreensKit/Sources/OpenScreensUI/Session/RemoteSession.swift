@@ -1103,13 +1103,31 @@ public final class RemoteSession: Identifiable {
             momentumPhase: momentum)
     }
 
-    /// Sends whole clicks of a mouse wheel.
-    public func scrollWheel(steps: Int, at point: CGPoint) {
-        guard canSendInput, steps != 0 else { return }
+    /// Sends one event of a notched mouse wheel in the three units a Mac's
+    /// own wheel event carries: whole lines, 16.16 fixed-point lines and
+    /// points. Positive values scroll up and left.
+    ///
+    /// A Mac replays the event as a wheel of its own, acceleration included;
+    /// it reads an RFB wheel-button click as a one-point scroll. Other
+    /// servers get one wheel click per line from the engine's fallback.
+    public func scrollWheel(
+        lines: (x: Int, y: Int),
+        fixed: (x: Int, y: Int),
+        points: (x: Int, y: Int),
+        at point: CGPoint
+    ) {
+        guard canSendInput else { return }
         let wire = wirePoint(point)
-        pointerHandler.handleScroll(
-            x: wire.x, y: wire.y,
-            steps: settings.naturalScrolling ? steps : -steps)
+        let sign = settings.naturalScrolling ? 1 : -1
+        engine.sendScrollEvent(AppleScrollEvent(
+            deltaX: Int16(clamping: lines.x * sign),
+            deltaY: Int16(clamping: lines.y * sign),
+            fixedDeltaX: Int32(clamping: fixed.x * sign),
+            fixedDeltaY: Int32(clamping: fixed.y * sign),
+            pointDeltaX: Int32(clamping: points.x * sign),
+            pointDeltaY: Int32(clamping: points.y * sign),
+            x: wire.x,
+            y: wire.y))
     }
 
     /// Marks the start or end of a trackpad gesture, which lets a Mac lock

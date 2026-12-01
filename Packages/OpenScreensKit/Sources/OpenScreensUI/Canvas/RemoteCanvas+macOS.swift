@@ -382,11 +382,21 @@ public final class RemoteCanvasView: NSView {
     public override func scrollWheel(with event: NSEvent) {
         guard let point = remotePoint(event) else { return }
         guard event.hasPreciseScrollingDeltas else {
-            // A notched mouse wheel: whole clicks.
-            let delta = event.scrollingDeltaY
-            guard delta != 0 else { return }
-            let steps = Int((delta > 0 ? delta.rounded(.up) : delta.rounded(.down)))
-            session.scrollWheel(steps: max(-8, min(8, steps)), at: point)
+            // A notched mouse wheel. The system has already turned the
+            // notches into lines and points with its acceleration applied,
+            // so pass its numbers on unchanged. A slow notch is one line
+            // but a single point, so lines cannot be worked out from points.
+            guard let wheel = event.cgEvent else { return }
+            func field(_ field: CGEventField) -> Int { Int(wheel.getIntegerValueField(field)) }
+            // A Mac scrolls whatever is under its own pointer, so put the
+            // pointer there first.
+            session.pointer(buttons: buttons, at: point)
+            session.scrollWheel(
+                lines: (field(.scrollWheelEventDeltaAxis2), field(.scrollWheelEventDeltaAxis1)),
+                // Read as an integer, this field is already 16.16.
+                fixed: (field(.scrollWheelEventFixedPtDeltaAxis2), field(.scrollWheelEventFixedPtDeltaAxis1)),
+                points: (field(.scrollWheelEventPointDeltaAxis2), field(.scrollWheelEventPointDeltaAxis1)),
+                at: point)
             return
         }
 

@@ -605,7 +605,14 @@ extension RemoteCanvasView: UIGestureRecognizerDelegate {
         let steps = Int((translation.y / 12).rounded(.towardZero))
         guard steps != 0 else { return }
         recognizer.setTranslation(.zero, in: self)
-        session.scrollWheel(steps: max(-8, min(8, steps)), at: pointerLocation)
+        // UIKit gives points, not lines, so build the event a Mac makes of a
+        // plain line scroll: ten points to the line.
+        let lines = max(-8, min(8, steps))
+        session.scrollWheel(
+            lines: (0, lines),
+            fixed: (0, lines << 16),
+            points: (0, lines * 10),
+            at: pointerLocation)
     }
 
     // MARK: Mouse, trackpad and Apple Pencil

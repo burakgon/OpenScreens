@@ -130,6 +130,25 @@ struct SessionEndToEndTests {
         #expect(pointer.contains(.pointer(x: 300, y: 199, buttons: 0x04)))
     }
 
+    @Test func aWheelReachesAServerAsOneClickPerLine() async throws {
+        let (session, server, model) = try await makeSession()
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        session.start()
+        #expect(await waitUntil { session.phase == .connected })
+
+        // A fast spin of twelve lines down: every line arrives.
+        session.scrollWheel(
+            lines: (0, -12), fixed: (0, -12 << 16), points: (0, -120),
+            at: CGPoint(x: 50, y: 60))
+
+        #expect(await server.waitForEvents { events in
+            events.filter { $0 == .pointer(x: 50, y: 60, buttons: 0x10) }.count == 12
+        })
+    }
+
     @Test func viewportMapsViewPointsToRemotePixels() async throws {
         let (session, server, model) = try await makeSession()
         defer {
