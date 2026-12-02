@@ -287,6 +287,29 @@ struct ConnectionTargetTests {
         }
     }
 
+    /// The link's user name is escaped by the app itself. Left to the
+    /// system, a colon in it was escaped on macOS 27 and not on macOS 26,
+    /// where the link then read back as a user name and a password.
+    @Test func aUserNameIsEscapedWhateverTheSystemWouldDo() throws {
+        #expect(ConnectionTarget.escapedUserName("admin") == "admin")
+        #expect(ConnectionTarget.escapedUserName("admin:hunter2@corp") == "admin%3Ahunter2%40corp")
+        #expect(ConnectionTarget.escapedUserName("first.last-name_2~") == "first.last-name_2~")
+        #expect(ConnectionTarget.escapedUserName("a b/c?d#e%f") == "a%20b%2Fc%3Fd%23e%25f")
+        #expect(ConnectionTarget.escapedUserName("ünal") == "%C3%BCnal")
+
+        // And it reads back as the name it was, with nothing taken for a
+        // password, a port or a path.
+        for name in ["admin:hunter2@corp", "a b/c?d#e%f", "ünal", "DOMAIN\\user", "user@example.com"] {
+            let computer = Computer(name: "Studio", host: "studio.local", username: name)
+            let url = try #require(ConnectionTarget.url(for: computer))
+            #expect(!url.absoluteString.dropFirst("vnc://".count).contains(":"), "\(url)")
+            let target = try #require(ConnectionTarget(url: url))
+            #expect(target.username == name)
+            #expect(target.password == nil)
+            #expect(target.host == "studio.local")
+        }
+    }
+
     @Test func aHostThatCannotBeWrittenAsALinkGivesNone() {
         #expect(ConnectionTarget.url(for: Computer(name: "Studio", host: "my studio.local")) == nil)
     }

@@ -191,6 +191,17 @@ func appleDisplayInfo2Records(_ payload: Data) -> [AppleDisplayInfo] {
     }
 }
 
+/// How a server delivers changes to the framebuffer.
+public enum FramebufferUpdateDelivery: Sendable, Equatable {
+    /// Each update answers a request, and is one whole change to the picture.
+    case requested
+    /// The server sends updates as the screen changes, without being asked
+    /// for each. A Mac sends one change this way as a run of small updates,
+    /// so the framebuffer between two of them may be a picture that was
+    /// never on the remote screen.
+    case pushedInParts
+}
+
 /// Events emitted by the transport session for consumption by the UI layer.
 public enum SessionEvent: Sendable {
     /// The connection state has changed.
@@ -198,6 +209,10 @@ public enum SessionEvent: Sendable {
 
     /// A framebuffer update with rectangle headers and associated pixel data.
     case framebufferUpdate([(FramebufferRect, Data)])
+
+    /// How the updates that follow are delivered. A connection starts with
+    /// ``FramebufferUpdateDelivery/requested``.
+    case framebufferUpdateDelivery(FramebufferUpdateDelivery)
 
     /// The server rang the bell.
     case bell
@@ -530,7 +545,15 @@ public actor TransportSession {
     private var pendingAppleDCTAutoUpdateActivation = false
     private var pendingAppleDCTInitialFullFrameRequest = false
     private var pendingAppleClassicAutoUpdateActivation = false
-    private var appleAutoUpdateActive = false
+    private var appleAutoUpdateActive = false {
+        didSet {
+            guard oldValue != appleAutoUpdateActive else { return }
+            // Told in the order of the updates it is about: the subscription
+            // goes out after this, and what it brings is yielded after this.
+            continuation?.yield(.framebufferUpdateDelivery(
+                appleAutoUpdateActive ? .pushedInParts : .requested))
+        }
+    }
     private var appleAutoUpdateRefreshTask: Task<Void, Never>?
     /// Auto-update delivery still retains exactly one decode credit. Pausing
     /// socket reads at this boundary applies TCP backpressure to the encoder,
@@ -7066,7 +7089,12 @@ public actor TransportSession {
     /// Update per-SSRC reception counters used to build Receiver Reports.
     @discardableResult
     private func updateAppleMediaReceptionStats(ssrc: UInt32, sequence: UInt16) -> Bool {
-        var stats = appleMediaReceptionStats[ssrc] ?? AppleMediaReceptionStats()
+        // The counters are taken out of the table while they are changed.
+        // Left in, the sequence numbers kept with them were held in two
+        // places, and noting a packet copied all of them.
+        var stats = appleMediaReceptionStats.removeValue(forKey: ssrc)
+            ?? AppleMediaReceptionStats()
+        defer { appleMediaReceptionStats[ssrc] = stats }
         if !stats.recentSequences.insert(sequence) {
             return false
         }
@@ -7084,7 +7112,6 @@ public actor TransportSession {
             }
             stats.received &+= 1
         }
-        appleMediaReceptionStats[ssrc] = stats
         return true
     }
 

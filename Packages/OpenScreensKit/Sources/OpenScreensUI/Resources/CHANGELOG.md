@@ -3,6 +3,36 @@
 Notable changes to OpenScreens. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.4.0
+
+A release about speed, measured on the glass: which frames the display
+shows and when, read off the display itself.
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the figures, how they were
+got and what was not measured, and the bench that got them is in the
+repository for anyone to run.
+
+- **Standard shows whole frames, and nearly all of them.** A Mac sends a
+  frame of Standard in pieces, and the picture used to be shown in the
+  middle of them. On a still desktop more than a third of what the display
+  showed was the top of one frame over the bottom of another, and four
+  frames in ten never reached it. A frame is now shown when all of it has
+  arrived: 95 to 99% of the frames reach the screen, where Apple's Screen
+  Sharing, measured the same way on the same Mac, shows 84 to 94%.
+- **Standard takes half the processor it did**, and less: 30% of a core for
+  a still desktop of 3440 by 1440 where it was 73%, and 47% for scrolling
+  where it was 98%. Only what changed is drawn, and not on the main thread.
+  Windows, Linux and Raspberry Pi desktops are drawn the same way.
+- **High Performance takes less than half the processor it did**: 19 to 22%
+  of a core for that desktop at fifty frames a second, where it was 48 to
+  53%. A decoded picture goes to the screen as it is, where it used to be
+  drawn twice more on the way.
+- **High Performance shows the Mac's own colours.** Everything that was not
+  grey came out more vivid than the Mac shows it, and most of all on a
+  display that shows more than sRGB. An orange of 200, 100, 50 was shown as
+  215, 91, 29, and is now within 2 of what the Mac's own screen shows.
+- **The frames a second in the statistics are the pictures shown.** In
+  Standard they were the messages a frame arrives in, and read 550.
+
 ## 1.3.0
 
 - **The Mac app updates itself.** A new version is announced at the top of

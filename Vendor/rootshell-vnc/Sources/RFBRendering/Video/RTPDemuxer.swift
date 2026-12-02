@@ -385,16 +385,19 @@ public final class RTPDemuxer: @unchecked Sendable {
             )
             return []
 
-        } else if var state = fuStates[packet.ssrc] {
+        } else if var state = fuStates.removeValue(forKey: packet.ssrc) {
             // Fragments are delimited by the FU Start/End bits and per-SSRC
             // sequence continuity. Preserve the timestamp from the start
             // packet for the completed access unit.
+            //
+            // The unit is taken out of the table while it is added to. Left
+            // in, it was held in two places, and adding a fragment to it
+            // copied all of it that had come so far.
             state.nalData.append(contentsOf: fragmentData)
             state.lastSequence = packet.sequenceNumber
 
             if isEnd {
                 // FU complete. Use the DON captured from the start fragment.
-                fuStates[packet.ssrc] = nil
                 return [DemuxedNAL(
                     don: state.don,
                     timestamp: state.timestamp,

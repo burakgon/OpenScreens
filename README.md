@@ -54,6 +54,10 @@ to the same Macs. What OpenScreens adds:
   device through iCloud.
 - **The source.** MIT licensed. No account to make, nothing to pay for and
   no analytics.
+- **A picture that was measured.** On the same Mac, in Standard mode,
+  OpenScreens puts 95 to 99% of the frames the other screen draws on the
+  glass and Screen Sharing 84 to 94%, at the same delay:
+  [how fast it is](#how-fast-it-is).
 
 ## What it does
 
@@ -138,6 +142,33 @@ to the same Macs. What OpenScreens adds:
   is open by then, you are asked before the app closes.
 - **What is new, after an update.** On Mac, iPhone and iPad the first launch
   after an update says what changed.
+
+## How fast it is
+
+Measured on the glass: a program reads, off the display itself, which of
+the other screen's frames a session showed, and how many refreshes late. A
+Mac mini (M4) with a display of 3440 by 1440 at 50 Hz, connected to itself:
+
+| | 1.3.0 | 1.4.0 | Apple's Screen Sharing |
+|---|---|---|---|
+| **Standard:** frames shown | 59–86% | 95–99% | 84–94% |
+| Refreshes that show two frames at once | 6–38% | 0–2% | 6–16% |
+| The app, of one processor core | 73–98% | 28–49% | |
+| **High Performance:** frames shown | 99.8% | 99.6–99.8% | not measured |
+| The app, of one processor core | 48–53% | 19–22% | |
+
+A frame is now on the glass two refreshes after the Mac drew it, in both
+modes, as it is with Screen Sharing: that is as soon as that Mac shows
+anything in a window. High Performance also shows the Mac's own colours
+now, where everything that was not grey used to come out more vivid than it
+is.
+
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) has all of it, and what was not
+measured: there was no network between the two ends, and no iPhone.
+[The bench](scripts/glass-bench/README.md) that measured it is in the
+repository and measures any app that shows a screen in a window. If you
+measure another app with it, or another Mac,
+[say what you got](https://github.com/burakgon/OpenScreens/issues).
 
 ## Screenshots
 
@@ -307,6 +338,10 @@ To try a change against real servers, `scripts/compat-lab/lab.sh test` starts
 TigerVNC, x11vnc and wayvnc in a container and runs a session against each.
 It needs Docker, and [its own page](scripts/compat-lab/README.md) says more.
 
+To see what a change does to the picture, `scripts/glass-bench/bench.sh`
+measures a session on the display itself: frames shown, refreshes late and
+processor use. [Its own page](scripts/glass-bench/README.md) says how.
+
 ## How it is put together
 
 ```
@@ -318,9 +353,11 @@ Packages/OpenScreensKit/
 Vendor/rootshell-vnc     The protocol engine, with local changes as commits
 ```
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) walks through it, and
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) walks through it,
 [docs/apple-screen-sharing-notes.md](docs/apple-screen-sharing-notes.md)
-records what was learned about Apple's protocol along the way.
+records what was learned about Apple's protocol along the way, and
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) says how fast it is and how that
+is measured.
 
 ## Known limits
 

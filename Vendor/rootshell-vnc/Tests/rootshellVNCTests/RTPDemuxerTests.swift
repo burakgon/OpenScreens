@@ -64,6 +64,39 @@ final class RTPDemuxerTests: XCTestCase {
         XCTAssertEqual(result.first?.endOfAccessUnit, true)
     }
 
+    /// Putting a unit together has to cost what the unit is long, and not
+    /// that again for every fragment of it: the unit so far was copied as
+    /// each fragment was added. No picture is as long as this unit is. It
+    /// is this long so that the two cannot be mistaken for each other by
+    /// the clock: a fraction of a second against several seconds.
+    func testAUnitOfManyFragmentsIsNotCopiedForEachOne() throws {
+        let demuxer = RTPDemuxer(usesDecodingOrderNumbers: false)
+        let fragments = 32_000
+        let body = Data(repeating: 0x5a, count: 1_200)
+        var packets: [RTPDemuxer.RTPPacket] = []
+        packets.reserveCapacity(fragments)
+        for index in 0..<fragments {
+            let mark: UInt8 = index == 0 ? 0x80 : (index == fragments - 1 ? 0x40 : 0)
+            packets.append(packet(
+                sequence: UInt16(index),
+                payload: Data([0x62, 0x01, mark | 19]) + body,
+                marker: index == fragments - 1))
+        }
+
+        let started = DispatchTime.now().uptimeNanoseconds
+        var units: [RTPDemuxer.DemuxedNAL] = []
+        for packet in packets {
+            units.append(contentsOf: demuxer.feedPacket(packet))
+        }
+        let seconds = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000_000
+
+        XCTAssertEqual(units.count, 1)
+        XCTAssertEqual(units.first?.nal.count, 2 + fragments * body.count)
+        XCTAssertLessThan(
+            seconds, 1.0,
+            "Putting a unit of \(fragments) fragments together took \(seconds) seconds")
+    }
+
     func testSequenceGapDropsInProgressFragment() throws {
         let demuxer = RTPDemuxer()
 

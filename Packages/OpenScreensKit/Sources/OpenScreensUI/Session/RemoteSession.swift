@@ -167,7 +167,7 @@ public final class RemoteSession: Identifiable {
     /// the size every Mac gives.
     @ObservationIgnored private static var refusesSmallDesktops: Set<Computer.ID> = []
     @ObservationIgnored private var didRunConnectActions = false
-    @ObservationIgnored private var lastStatisticsSample: (pictures: [[UInt32: UInt64]], updates: UInt64, date: Date)?
+    @ObservationIgnored private var lastStatisticsSample: (pictures: [[UInt32: UInt64]], shown: UInt64, date: Date)?
     @ObservationIgnored private lazy var pointerHandler = TouchInputHandler(
         sendPointerEvent: { [weak self] mask, x, y in
             self?.engine.sendPointerEvent(buttonMask: mask, x: x, y: y)
@@ -1345,7 +1345,9 @@ public final class RemoteSession: Identifiable {
         }
     }
 
-    private func sampleStatistics() async {
+    /// Takes one sample. The numbers that are rates are counted from the
+    /// sample before, so the first one has none.
+    func sampleStatistics() async {
         guard isConnected, let raw = await engine.currentStatistics() else {
             statistics = nil
             return
@@ -1354,6 +1356,11 @@ public final class RemoteSession: Identifiable {
         // The decoder's own total counts tiles, of which a picture can have
         // four: it reads as 240 frames a second on a desktop doing 60.
         let pictures = engine.videoSourceFrames.snapshot()
+        // The updates a server sends are not pictures either. A Mac sends
+        // one change of its screen as a dozen of them, and counted by those
+        // a desktop doing 50 frames a second read as 550. What was put on
+        // the screen is what the engine's layer was given.
+        let shown = engine.framebufferPresenter.presentedFrameCount
         var framesPerSecond: Double?
         if let last = lastStatisticsSample {
             let interval = now.timeIntervalSince(last.date)
@@ -1363,12 +1370,12 @@ public final class RemoteSession: Identifiable {
                     // With two displays, the rate is that of the busier one.
                     frames = VideoSourceFrameCounter.frames(from: last.pictures, to: pictures).max() ?? 0
                 } else {
-                    frames = raw.transport.framebufferUpdateCount &- last.updates
+                    frames = shown &- last.shown
                 }
                 framesPerSecond = Double(frames) / interval
             }
         }
-        lastStatisticsSample = (pictures, raw.transport.framebufferUpdateCount, now)
+        lastStatisticsSample = (pictures, shown, now)
         statistics = SessionStatistics(
             quality: activeQuality,
             remoteSize: remoteSize,
@@ -1538,6 +1545,9 @@ public final class RemoteSession: Identifiable {
             enableRemoteAudio: settings.remoteAudio,
             syncVideoToRemoteAudio: settings.syncVideoToAudio,
             promptForLoginPasswordAtLoginWindow: settings.offerPasswordAtLoginWindow,
+            // The canvases host the engine's own layer for the framebuffer,
+            // so a change to the screen copies what changed and no more.
+            framebufferPresentation: .layer,
             cursorRendering: settings.cursor == .local ? .client : .server,
             remoteSystem: .automatic,
             targetFrameRate: settings.frameRate,

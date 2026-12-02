@@ -5,6 +5,8 @@ import CoreImage
 import QuartzCore
 import AVFoundation
 import VideoToolbox
+import RFBProtocol
+import RFBRendering
 import RFBTransport
 
 /// GPU renderer for Apple's high-performance HEVC screen bands.
@@ -14,6 +16,10 @@ import RFBTransport
 /// single-surface model for compound HEVC; independent display layers can
 /// consume the change-gated bands at different times and expose seams or
 /// transiently incomplete surfaces even when every decoded band is clean.
+///
+/// A stream of one band that is the whole picture needs no stitching. When
+/// that band arrives as the decoder made it, it is shown as it is: nothing is
+/// drawn again and nothing is copied on the way to the screen.
 @MainActor
 public final class VideoBandLayerRenderer {
 
@@ -250,25 +256,101 @@ public final class VideoBandLayerRenderer {
         }
     }
 
+    /// How many of the frames committed were a decoded picture shown as it
+    /// was, with no stitched copy made of it.
+    private(set) var directCommitCount: UInt64 = 0
+
+    /// Whether a whole picture is shown as the decoder made it. It is until
+    /// the layer has refused such pictures: from then on they are drawn
+    /// again as BGRA first, which is what every layer was given before.
+    ///
+    /// The layer showed the decoder's pictures on every display and in every
+    /// simulator they were tried on. This is for the ones they were not.
+    private(set) var showsDecodedPicturesAsTheyAre = true
+    private var lastCommitWasDecodedPicture = false
+    private var decodedPictureFailureCount = 0
+    private var firstDecodedPictureFailureNanos: UInt64 = 0
+    /// A layer fails once when the app comes back from being put away, and
+    /// is emptied and goes on. One that cannot show what it is given fails
+    /// with every picture.
+    private static let decodedPictureFailuresBeforeDrawingAgain = 3
+    private static let decodedPictureFailureWindowNanos: UInt64 = 10_000_000_000
+    private let log = VNCLogger(category: "VideoBandLayerRenderer")
+
+    /// What the tests put in the place of the layer's own word and of the
+    /// clock: they have no way to make a layer fail.
+    var layerHasFailed: (() -> Bool)?
+    var uptimeNanoseconds: () -> UInt64 = { DispatchTime.now().uptimeNanoseconds }
+
+    private func noteLayerFailure() {
+        guard showsDecodedPicturesAsTheyAre, lastCommitWasDecodedPicture else { return }
+        let now = uptimeNanoseconds()
+        if decodedPictureFailureCount == 0
+            || now &- firstDecodedPictureFailureNanos > Self.decodedPictureFailureWindowNanos {
+            decodedPictureFailureCount = 0
+            firstDecodedPictureFailureNanos = now
+        }
+        decodedPictureFailureCount += 1
+        guard decodedPictureFailureCount >= Self.decodedPictureFailuresBeforeDrawingAgain else {
+            return
+        }
+        showsDecodedPicturesAsTheyAre = false
+        log.warning(
+            "The layer failed \(decodedPictureFailureCount) times with a decoded picture on it; "
+                + "pictures are drawn again as BGRA from here on")
+    }
+
+    /// The one band, when it is the whole picture as the decoder made it.
+    ///
+    /// It has to be the picture's own size: a band with padding below the
+    /// desktop is clipped by the stitching, and what is handed on afterwards
+    /// has to be the desktop and no more.
+    private func decodedWholePicture(width: Int, height: Int) -> CVPixelBuffer? {
+        guard showsDecodedPicturesAsTheyAre,
+              bandBuffers.count == 1,
+              let only = bandBuffers.first?.value,
+              CVPixelBufferGetWidth(only) == width,
+              CVPixelBufferGetHeight(only) == height,
+              HEVCDecoder.directlyShownPixelFormats.contains(
+                CVPixelBufferGetPixelFormatType(only)) else { return nil }
+        return only
+    }
+
     private func presentComposedFrame() {
         let width = Int(screenWidth)
         let height = Int(screenHeight)
-        guard width > 0, height > 0,
-              let frame = compositor.compose(
-                bands: bandBuffers,
-                width: width,
-                height: height) else { return }
+        guard width > 0, height > 0 else { return }
+        let videoRenderer = displayLayer.sampleBufferRenderer
+        let layerFailed = layerHasFailed?() ?? (videoRenderer.status == .failed)
+        if layerFailed {
+            noteLayerFailure()
+        }
+        let frame: CVPixelBuffer
+        if let decoded = decodedWholePicture(width: width, height: height) {
+            frame = decoded
+            directCommitCount &+= 1
+            lastCommitWasDecodedPicture = true
+        } else if let composed = compositor.compose(
+            bands: bandBuffers,
+            width: width,
+            height: height) {
+            frame = composed
+            lastCommitWasDecodedPicture = false
+        } else {
+            return
+        }
 
         // The display renderer can retain an enqueued sample beyond this call.
         // Keep two explicit generations as well so neither Core Animation nor
         // Core Image can observe a pool surface after it has been recycled.
+        // A decoded picture is kept the same way, and the decoder makes its
+        // next ones in other surfaces for as long as this one is held.
         previousDisplayedBuffer = displayedBuffer
         displayedBuffer = frame
         brightnessPresenter.setSource(frame, gain: brightnessGain)
         reconcilePresentationPath()
 
-        let videoRenderer = displayLayer.sampleBufferRenderer
-        if videoRenderer.status == .failed {
+        if layerFailed {
             videoRenderer.flush()
         }
         if let sampleBuffer = Self.makeDisplaySample(from: frame) {
@@ -368,10 +450,11 @@ public final class VideoBandLayerRenderer {
 /// compound HEVC pipeline. Input buffers are ordered by their monotonically
 /// assigned SSRCs, placed top-to-bottom, and cropped to the negotiated desktop
 /// height. Core Image performs both YCbCr/RGB conversion (when needed) and the
-/// GPU copy into one IOSurface-backed BGRA frame.
+/// GPU copy into one IOSurface-backed BGRA frame, which is drawn as
+/// ``DrawnPictureColour`` says and says so itself.
 private final class CompoundBandSurfaceCompositor {
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)
+    private let colorSpace = DrawnPictureColour.space
     private var pool: CVPixelBufferPool?
     private var poolWidth = 0
     private var poolHeight = 0
@@ -425,6 +508,7 @@ private final class CompoundBandSurfaceCompositor {
             to: destination,
             bounds: outputBounds,
             colorSpace: colorSpace)
+        DrawnPictureColour.mark(destination)
         return destination
     }
 

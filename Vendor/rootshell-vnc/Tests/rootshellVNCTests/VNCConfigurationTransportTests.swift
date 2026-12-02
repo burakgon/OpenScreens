@@ -81,15 +81,17 @@ private actor SuccessfulRFBConnection: RFBConnection {
     private var readWaiters: [CheckedContinuation<Void, Never>] = []
     private var sentFramebufferUpdateRequests = 0
     private var latestFramebufferUpdateRequest: Data?
+    private var sentMessageCounts: [UInt8: Int] = [:]
     private let recordsFramebufferUpdateRequests: Bool
 
     init(
         name: String,
         width: UInt16 = 1024,
         height: UInt16 = 768,
-        recordsFramebufferUpdateRequests: Bool = false
+        recordsFramebufferUpdateRequests: Bool = false,
+        version: ProtocolVersion = .v3_8
     ) {
-        var script = Data("RFB 003.008\n".utf8)
+        var script = version.wireBytes()
         script.append(contentsOf: [1, SecurityType.none.rawValue])
         script.append(contentsOf: [0, 0, 0, 0])
         script.append(Self.serverInitMessage(
@@ -130,6 +132,9 @@ private actor SuccessfulRFBConnection: RFBConnection {
             sentFramebufferUpdateRequests += 1
             latestFramebufferUpdateRequest = data
         }
+        if let type = data.first {
+            sentMessageCounts[type, default: 0] += 1
+        }
     }
 
     func close() {
@@ -156,6 +161,11 @@ private actor SuccessfulRFBConnection: RFBConnection {
 
     func lastFramebufferUpdateRequest() -> Data? {
         latestFramebufferUpdateRequest
+    }
+
+    /// How many client messages of this type have been sent.
+    func sentMessageCount(ofType type: UInt8) -> Int {
+        sentMessageCounts[type, default: 0]
     }
 
     private func consume(_ count: Int) -> Data {
@@ -1240,5 +1250,518 @@ final class VNCConfigurationTransportTests: XCTestCase {
         }
         return await connection.framebufferUpdateRequestCount()
             > previousCount
+    }
+}
+
+// MARK: - Showing the framebuffer on the session's own layer
+
+extension VNCConfigurationTransportTests {
+
+    /// Red, green and blue of every pixel of a picture, row by row.
+    private func colours(of image: CGImage) -> [[UInt8]] {
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let context = CGContext(
+            data: &bytes, width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        return stride(from: 0, to: bytes.count, by: 4).map {
+            [bytes[$0], bytes[$0 + 1], bytes[$0 + 2]]
+        }
+    }
+
+    /// The grey every pixel of the picture on screen has, or nil when there
+    /// is no picture or its pixels differ.
+    @MainActor
+    private func greyOnScreen(_ session: VNCSession) -> UInt8? {
+        guard let image = session.snapshotImage() else { return nil }
+        let all = colours(of: image)
+        guard let first = all.first, first[0] == first[1], first[1] == first[2],
+              all.allSatisfy({ $0 == first }) else { return nil }
+        return first[0]
+    }
+
+    @MainActor
+    private func makeLayerSession(
+        _ connection: SuccessfulRFBConnection
+    ) -> VNCSession {
+        var configuration = VNCConfiguration(
+            videoQualityMode: .standard,
+            framebufferPresentation: .layer,
+            reconnectionPolicy: VNCReconnectionPolicy(
+                isEnabled: false,
+                maximumAttempts: 0))
+        configuration.transportProvider = { _, _ in connection }
+        return VNCSession(configuration: configuration)
+    }
+
+    @MainActor
+    func testALayerSessionShowsTheFramebufferOnItsOwnLayerAndPublishesNoImage() async throws {
+        let connection = SuccessfulRFBConnection(
+            name: "layer", width: 16, height: 8,
+            recordsFramebufferUpdateRequests: true)
+        let session = makeLayerSession(connection)
+        let presenter = session.framebufferPresenter
+        XCTAssertFalse(presenter.hasContents)
+        XCTAssertNil(session.snapshotImage())
+
+        try await session.connect(credentials: VNCCredentials(
+            host: "layer.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+        XCTAssertFalse(presenter.hasContents, "nothing is shown before pixels arrive")
+
+        await connection.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 16, height: 8, byte: 0x5a))
+        completed = await waitUntil { presenter.hasContents }
+        XCTAssertTrue(completed)
+
+        XCTAssertNotNil(presenter.layer.contents)
+        XCTAssertEqual(presenter.presentedPixelSize, CGSize(width: 16, height: 8))
+        XCTAssertEqual(presenter.presentedFrameCount, 1)
+        XCTAssertEqual(greyOnScreen(session), 0x5a)
+        // The whole point: no copy of the framebuffer is published per frame.
+        XCTAssertNil(session.currentImage)
+
+        // One changed pixel arrives where it changed, and nothing else moves.
+        await connection.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 3, y: 2, width: 1, height: 1, byte: 0xc8))
+        completed = await waitUntil { presenter.presentedFrameCount == 2 }
+        XCTAssertTrue(completed)
+        let image = try XCTUnwrap(session.snapshotImage())
+        XCTAssertEqual(image.width, 16)
+        XCTAssertEqual(image.height, 8)
+        let all = colours(of: image)
+        for (index, colour) in all.enumerated() {
+            let expected: UInt8 = index == 2 * 16 + 3 ? 0xc8 : 0x5a
+            XCTAssertEqual(colour, [expected, expected, expected], "pixel \(index)")
+        }
+
+        session.disconnect()
+        XCTAssertFalse(presenter.hasContents, "a closed connection leaves no picture behind")
+        XCTAssertNil(presenter.layer.contents)
+        XCTAssertNil(session.snapshotImage())
+    }
+
+    @MainActor
+    func testALayerSessionHoldsItsPictureWhileSuspendedAndCatchesUpAfter() async throws {
+        let connection = SuccessfulRFBConnection(
+            name: "suspended", width: 16, height: 8,
+            recordsFramebufferUpdateRequests: true)
+        let session = makeLayerSession(connection)
+        let presenter = session.framebufferPresenter
+        try await session.connect(credentials: VNCCredentials(
+            host: "suspended.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+        await connection.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 16, height: 8, byte: 0x11))
+        completed = await waitUntil { presenter.presentedFrameCount == 1 }
+        XCTAssertTrue(completed)
+
+        // As when the device locks: the screen may not change.
+        session.suspendsDisplayPresentation = true
+        var requestCount = await connection.framebufferUpdateRequestCount()
+        await connection.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 16, height: 8, byte: 0x22))
+        completed = await waitForFramebufferRequest(after: requestCount, on: connection)
+        XCTAssertTrue(completed)
+        requestCount = await connection.framebufferUpdateRequestCount()
+        await connection.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 16, height: 8, byte: 0x33))
+        completed = await waitForFramebufferRequest(after: requestCount, on: connection)
+        XCTAssertTrue(completed)
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(presenter.presentedFrameCount, 1)
+        XCTAssertEqual(greyOnScreen(session), 0x11)
+
+        // Lifting it shows the framebuffer as it is by then, once.
+        session.suspendsDisplayPresentation = false
+        completed = await waitUntil { presenter.presentedFrameCount == 2 }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(greyOnScreen(session), 0x33)
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(presenter.presentedFrameCount, 2)
+
+        // And asking again when nothing is held back shows it again, which
+        // is what a session started behind a locked screen relies on.
+        session.reconcileDisplayPresentation()
+        completed = await waitUntil { presenter.presentedFrameCount == 3 }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(greyOnScreen(session), 0x33)
+
+        session.disconnect()
+    }
+
+    @MainActor
+    func testALayerSessionKeepsItsPictureUntilAReconnectHasAWholeNewOne() async throws {
+        let recorder = SuccessfulProviderRecorder(
+            width: 16, height: 8, recordsFramebufferUpdateRequests: true)
+        var configuration = VNCConfiguration(
+            videoQualityMode: .standard,
+            framebufferPresentation: .layer,
+            reconnectionPolicy: VNCReconnectionPolicy(
+                isEnabled: false,
+                maximumAttempts: 0))
+        configuration.transportProvider = { host, port in
+            recorder.makeConnection(host: host, port: port)
+        }
+        let session = VNCSession(configuration: configuration)
+        let presenter = session.framebufferPresenter
+        try await session.connect(credentials: VNCCredentials(
+            host: "again.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+        let first = try XCTUnwrap(recorder.createdConnections.first)
+        await first.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 16, height: 8, byte: 0x44))
+        completed = await waitUntil { presenter.presentedFrameCount == 1 }
+        XCTAssertTrue(completed)
+
+        XCTAssertTrue(session.reconnect(with: session.configuration))
+        completed = await waitUntil {
+            recorder.createdConnections.count == 2
+                && session.connectionState.isConnected
+        }
+        XCTAssertTrue(completed)
+        let second = try XCTUnwrap(recorder.createdConnections.last)
+        // The new connection's framebuffer is empty. The old picture stays.
+        session.reconcileDisplayPresentation()
+        try? await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(presenter.presentedFrameCount, 1)
+        XCTAssertEqual(greyOnScreen(session), 0x44)
+
+        await second.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 16, height: 8, byte: 0x55))
+        completed = await waitUntil { presenter.presentedFrameCount == 2 }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(greyOnScreen(session), 0x55)
+
+        session.disconnect()
+    }
+
+    /// The layer holds the selected display only. When the server says where
+    /// its displays are, a screen that is not changing still has to come
+    /// down to the one that was chosen.
+    @MainActor
+    func testALayerSessionShowsTheChosenDisplayAsSoonAsItLearnsWhereItIs() async throws {
+        let connection = SuccessfulRFBConnection(
+            name: "displays", width: 32, height: 8,
+            recordsFramebufferUpdateRequests: true)
+        let session = makeLayerSession(connection)
+        let presenter = session.framebufferPresenter
+        try await session.connect(credentials: VNCCredentials(
+            host: "displays.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+
+        // Two displays side by side, one framebuffer, and no layout yet.
+        await connection.enqueueServerBytes(
+            Self.rawFramebufferUpdate(x: 0, y: 0, width: 16, height: 8, byte: 0x30)
+                + Self.rawFramebufferUpdate(x: 16, y: 0, width: 16, height: 8, byte: 0x90))
+        completed = await waitUntil {
+            guard let image = session.snapshotImage() else { return false }
+            let all = self.colours(of: image)
+            return image.width == 32 && all.first == [0x30, 0x30, 0x30]
+                && all.last == [0x90, 0x90, 0x90]
+        }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(presenter.presentedPixelSize, CGSize(width: 32, height: 8))
+
+        // The layout arrives, and no pixel with it.
+        await connection.enqueueServerBytes(Self.appleDisplayInfoFramebufferUpdate([
+            AppleDisplayInfo(
+                displayIndex: 0, originX: 0, originY: 0,
+                width: 16, height: 8, flags: 0),
+            AppleDisplayInfo(
+                displayIndex: 1, originX: 16, originY: 0,
+                width: 16, height: 8, flags: 0),
+        ]))
+        completed = await waitUntil {
+            presenter.presentedPixelSize == CGSize(width: 16, height: 8)
+        }
+        XCTAssertTrue(completed, "the screen kept both displays")
+        XCTAssertEqual(greyOnScreen(session), 0x30)
+
+        session.disconnect()
+    }
+
+    /// With a connection goes what was known of the displays. The picture
+    /// of the one display that was chosen stays on the layer while the
+    /// session reconnects, and has to stay in its own shape: laid out in
+    /// the shape of all the displays it would be stretched for as long as
+    /// the reconnect takes.
+    @MainActor
+    func testAPictureLeftByAConnectionKeepsItsShapeUntilAnotherReplacesIt() async throws {
+        let recorder = SuccessfulProviderRecorder(
+            width: 32, height: 8, recordsFramebufferUpdateRequests: true)
+        var configuration = VNCConfiguration(
+            videoQualityMode: .standard,
+            framebufferPresentation: .layer,
+            reconnectionPolicy: VNCReconnectionPolicy(
+                isEnabled: false,
+                maximumAttempts: 0))
+        configuration.transportProvider = { host, port in
+            recorder.makeConnection(host: host, port: port)
+        }
+        let session = VNCSession(configuration: configuration)
+        let presenter = session.framebufferPresenter
+        try await session.connect(credentials: VNCCredentials(
+            host: "shape.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+        let first = try XCTUnwrap(recorder.createdConnections.first)
+
+        // Two displays side by side, and the first of them chosen.
+        await first.enqueueServerBytes(
+            Self.rawFramebufferUpdate(x: 0, y: 0, width: 16, height: 8, byte: 0x30)
+                + Self.rawFramebufferUpdate(x: 16, y: 0, width: 16, height: 8, byte: 0x90)
+                + Self.appleDisplayInfoFramebufferUpdate([
+                    AppleDisplayInfo(
+                        displayIndex: 0, originX: 0, originY: 0,
+                        width: 16, height: 8, flags: 0),
+                    AppleDisplayInfo(
+                        displayIndex: 1, originX: 16, originY: 0,
+                        width: 16, height: 8, flags: 0),
+                ]))
+        completed = await waitUntil {
+            presenter.presentedPixelSize == CGSize(width: 16, height: 8)
+        }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(session.presentedFramebufferSize, CGSize(width: 16, height: 8))
+
+        XCTAssertTrue(session.reconnect(with: session.configuration))
+        completed = await waitUntil {
+            recorder.createdConnections.count == 2
+                && session.connectionState.isConnected
+        }
+        XCTAssertTrue(completed)
+        // The new connection has said nothing of its displays yet, and the
+        // old picture is still what is shown.
+        XCTAssertEqual(presenter.presentedPixelSize, CGSize(width: 16, height: 8))
+        XCTAssertEqual(
+            session.presentedFramebufferSize, CGSize(width: 16, height: 8),
+            "The picture of one display was laid out in the shape of both")
+
+        // Its first picture is of all it has, and is laid out as that.
+        let second = try XCTUnwrap(recorder.createdConnections.last)
+        await second.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: 32, height: 8, byte: 0x55))
+        completed = await waitUntil {
+            presenter.presentedPixelSize == CGSize(width: 32, height: 8)
+        }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(session.presentedFramebufferSize, CGSize(width: 32, height: 8))
+
+        session.disconnect()
+    }
+
+    /// Display information and an adaptive-codec base that covers the
+    /// screen: what a Mac sends first, and what makes the session ask it to
+    /// send updates as they happen.
+    private static func appleBootstrapFramebufferUpdate(
+        width: UInt16, height: UInt16
+    ) -> Data {
+        var displayInfo = Data(repeating: 0, count: 78)
+        displayInfo[1] = 76
+        displayInfo[21] = 1
+        displayInfo[41] = 7
+        displayInfo[54] = UInt8(height >> 8)
+        displayInfo[55] = UInt8(height & 0xff)
+        displayInfo[56] = UInt8(width >> 8)
+        displayInfo[57] = UInt8(width & 0xff)
+        var update = Data([0, 0, 0, 2])
+        update.append(rectangleHeader(x: 0, y: 0, width: 0, height: 0, encoding: 1105))
+        update.append(displayInfo)
+        update.append(rectangleHeader(
+            x: 0, y: 0, width: width, height: height,
+            encoding: Encoding.appleMultiVariantScreenshare.rawValue))
+        update.append(contentsOf: [0, 0, 0, 1, 0])
+        return update
+    }
+
+    /// A Mac sends one change to the screen as a run of small updates. The
+    /// framebuffer between two of them is a picture the Mac never showed:
+    /// half one frame and half the next. The run is shown when it is over.
+    @MainActor
+    func testARunOfPushedUpdatesIsShownAsOnePicture() async throws {
+        let width: UInt16 = 16
+        let height: UInt16 = 8
+        let connection = SuccessfulRFBConnection(
+            name: "pushed", width: width, height: height,
+            recordsFramebufferUpdateRequests: true,
+            version: .apple)
+        let session = makeLayerSession(connection)
+        // A pause long enough that a busy machine cannot split the run, and
+        // no other reason to show anything.
+        session.framebufferPublishTimingForTesting = .init(
+            minimumInterval: 1_000_000,
+            quietGap: 200_000_000,
+            maximumWait: 5_000_000_000)
+        let presenter = session.framebufferPresenter
+        try await session.connect(credentials: VNCCredentials(
+            host: "pushed.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+
+        await connection.enqueueServerBytes(
+            Self.appleBootstrapFramebufferUpdate(width: width, height: height))
+        // Message 9 asks the Mac to send updates without being asked again.
+        var subscribed = false
+        for _ in 0..<300 where !subscribed {
+            subscribed = await connection.sentMessageCount(ofType: 9) >= 1
+            if !subscribed { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        XCTAssertTrue(subscribed, "the session never asked for pushed updates")
+
+        // A whole first picture, pushed.
+        await connection.enqueueServerBytes(Self.rawFramebufferUpdate(
+            x: 0, y: 0, width: width, height: height, byte: 0x20))
+        completed = await waitUntil(timeout: .seconds(5)) { self.greyOnScreen(session) == 0x20 }
+        XCTAssertTrue(completed)
+        let shownBefore = presenter.presentedFrameCount
+
+        // The next frame, in eight pieces, one column pair at a time.
+        var run = Data()
+        for column in stride(from: UInt16(0), to: width, by: 2) {
+            run.append(Self.rawFramebufferUpdate(
+                x: column, y: 0, width: 2, height: height, byte: 0xe0))
+        }
+        await connection.enqueueServerBytes(run)
+
+        // Until it is whole, the screen keeps the frame before it.
+        var sawAMixedPicture = false
+        completed = await waitUntil(timeout: .seconds(5)) {
+            let grey = self.greyOnScreen(session)
+            if grey == nil { sawAMixedPicture = true }
+            return grey == 0xe0
+        }
+        XCTAssertTrue(completed)
+        XCTAssertFalse(sawAMixedPicture, "part of one frame was shown over the frame before")
+        XCTAssertEqual(
+            presenter.presentedFrameCount, shownBefore + 1,
+            "eight pieces of one frame are one picture")
+
+        session.disconnect()
+    }
+
+    /// A busy Mac sends one frame straight after another, and no pause ever
+    /// says that a frame is over. The order does: the pieces of a frame come
+    /// from the top of the screen down, so the frame before is whole when a
+    /// piece starts above the last.
+    @MainActor
+    func testARunIsShownWhenTheNextOneBeginsThoughNothingPauses() async throws {
+        let width: UInt16 = 16
+        let height: UInt16 = 8
+        let connection = SuccessfulRFBConnection(
+            name: "runs", width: width, height: height,
+            recordsFramebufferUpdateRequests: true,
+            version: .apple)
+        let session = makeLayerSession(connection)
+        // No pause is ever long enough, and nothing waits too long: only
+        // the order of the pieces can show a picture.
+        session.framebufferPublishTimingForTesting = .init(
+            minimumInterval: 0,
+            quietGap: 60_000_000_000,
+            maximumWait: 60_000_000_000)
+        let presenter = session.framebufferPresenter
+        try await session.connect(credentials: VNCCredentials(
+            host: "runs.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+        await connection.enqueueServerBytes(
+            Self.appleBootstrapFramebufferUpdate(width: width, height: height))
+        var subscribed = false
+        for _ in 0..<300 where !subscribed {
+            subscribed = await connection.sentMessageCount(ofType: 9) >= 1
+            if !subscribed { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        XCTAssertTrue(subscribed, "the session never asked for pushed updates")
+
+        /// One frame in two pieces, the upper half and then the lower.
+        func frame(_ grey: UInt8) -> (upper: Data, lower: Data) {
+            (Self.rawFramebufferUpdate(x: 0, y: 0, width: width, height: 4, byte: grey),
+             Self.rawFramebufferUpdate(x: 0, y: 4, width: width, height: 4, byte: grey))
+        }
+        var sawAMixedPicture = false
+        func shows(_ grey: UInt8) async -> Bool {
+            await waitUntil(timeout: .seconds(5)) {
+                guard presenter.hasContents else { return false }
+                let shown = self.greyOnScreen(session)
+                if shown == nil { sawAMixedPicture = true }
+                return shown == grey
+            }
+        }
+
+        // What the Mac sent before it began pushing is shown as it came.
+        try? await Task.sleep(for: .milliseconds(150))
+        let shownBefore = presenter.presentedFrameCount
+
+        // The first frame is whole, and stays unseen: nothing has said so.
+        let first = frame(0x20)
+        await connection.enqueueServerBytes(first.upper + first.lower)
+        try? await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(presenter.presentedFrameCount, shownBefore)
+
+        // The upper half of the second says so. It is not itself shown.
+        let second = frame(0x60)
+        await connection.enqueueServerBytes(second.upper)
+        completed = await shows(0x20)
+        XCTAssertTrue(completed)
+        XCTAssertEqual(presenter.presentedFrameCount, shownBefore + 1)
+        await connection.enqueueServerBytes(second.lower)
+        try? await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(presenter.presentedFrameCount, shownBefore + 1)
+        XCTAssertEqual(greyOnScreen(session), 0x20)
+
+        // And so on, a frame behind what has arrived and never between two.
+        sawAMixedPicture = false
+        let third = frame(0xa0)
+        await connection.enqueueServerBytes(third.upper + third.lower)
+        completed = await shows(0x60)
+        XCTAssertTrue(completed)
+        XCTAssertEqual(presenter.presentedFrameCount, shownBefore + 2)
+        await connection.enqueueServerBytes(frame(0xe0).upper)
+        completed = await shows(0xa0)
+        XCTAssertTrue(completed)
+        XCTAssertEqual(presenter.presentedFrameCount, shownBefore + 3)
+        XCTAssertFalse(sawAMixedPicture, "part of one frame was shown over another")
+
+        session.disconnect()
+    }
+
+    /// An ordinary server's update is a whole change, and waiting to see
+    /// whether more follows would only make it late.
+    @MainActor
+    func testEachRequestedUpdateIsShownWithoutWaitingForAPause() async throws {
+        let connection = SuccessfulRFBConnection(
+            name: "requested", width: 16, height: 8,
+            recordsFramebufferUpdateRequests: true)
+        let session = makeLayerSession(connection)
+        // A pause that would take ten seconds to wait out, and no limit on
+        // how often a picture is shown, so that each update gets its own.
+        session.framebufferPublishTimingForTesting = .init(
+            minimumInterval: 0,
+            quietGap: 10_000_000_000,
+            maximumWait: 10_000_000_000)
+        let presenter = session.framebufferPresenter
+        try await session.connect(credentials: VNCCredentials(
+            host: "requested.test", port: 5900, password: ""))
+        var completed = await waitUntil { session.connectionState.isConnected }
+        XCTAssertTrue(completed)
+
+        var updates = Data()
+        for grey in [UInt8(0x10), 0x60, 0xb0] {
+            updates.append(Self.rawFramebufferUpdate(
+                x: 0, y: 0, width: 16, height: 8, byte: grey))
+        }
+        await connection.enqueueServerBytes(updates)
+
+        completed = await waitUntil { presenter.presentedFrameCount == 3 }
+        XCTAssertTrue(completed, "shown \(presenter.presentedFrameCount) of 3")
+        XCTAssertEqual(greyOnScreen(session), 0xb0)
+
+        session.disconnect()
     }
 }

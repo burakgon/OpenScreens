@@ -305,6 +305,22 @@ public struct VNCConfiguration: Sendable {
     /// confirm the existing password-send dialog before any input is sent.
     public var promptForLoginPasswordAtLoginWindow: Bool
 
+    /// How the framebuffer of a Standard or plain VNC connection reaches the
+    /// screen. High Performance video is always drawn on the session's video
+    /// layers.
+    public var framebufferPresentation: FramebufferPresentation
+
+    public enum FramebufferPresentation: String, Sendable, Equatable, CaseIterable {
+        /// The session publishes ``VNCSession/currentImage`` and the host
+        /// draws it. Every picture is a copy of the whole framebuffer.
+        case image
+        /// The session draws on the layer of
+        /// ``VNCSession/framebufferPresenter``, which the host places. Only
+        /// what changed is copied, and ``VNCSession/currentImage`` stays nil:
+        /// ``VNCSession/snapshotImage()`` gives a picture when one is wanted.
+        case layer
+    }
+
     /// Who draws the remote pointer. Changing this changes which encodings the
     /// session advertises, so it takes effect only on a new connection.
     public var cursorRendering: VNCCursorRendering
@@ -415,6 +431,7 @@ public struct VNCConfiguration: Sendable {
         enableRemoteAudio: Bool = true,
         syncVideoToRemoteAudio: Bool = false,
         promptForLoginPasswordAtLoginWindow: Bool = false,
+        framebufferPresentation: FramebufferPresentation = .image,
         cursorRendering: VNCCursorRendering = .client,
         remoteSystem: RemoteSystem = .automatic,
         targetFrameRate: Int = 60,
@@ -459,6 +476,7 @@ public struct VNCConfiguration: Sendable {
         self.syncVideoToRemoteAudio = syncVideoToRemoteAudio
         self.promptForLoginPasswordAtLoginWindow =
             promptForLoginPasswordAtLoginWindow
+        self.framebufferPresentation = framebufferPresentation
         self.cursorRendering = cursorRendering
         self.remoteSystem = remoteSystem
         self.targetFrameRate = max(1, min(120, targetFrameRate))

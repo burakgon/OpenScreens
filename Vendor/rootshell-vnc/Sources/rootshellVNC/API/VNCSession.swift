@@ -192,6 +192,15 @@ private enum AppleLoginVisionFrame: @unchecked Sendable {
     case pixelBuffer(CVPixelBuffer)
 }
 
+/// A picture of the framebuffer on its way from the render queue to the main
+/// actor, which decides whether it may still be shown.
+private enum StandardFramebufferFrame: @unchecked Sendable {
+    /// A display surface holding `region` of the framebuffer, or all of it.
+    case surface(CVPixelBuffer, region: FramebufferDamage.Rect?)
+    /// A copy of the whole framebuffer.
+    case image(CGImage)
+}
+
 private struct AppleLoginVisionOutcome: Sendable {
     let analysis: AppleLoginTextAnalysis?
     let errorDescription: String?
@@ -314,6 +323,34 @@ enum StandardFramebufferPresentationPolicy {
                 return false
             }
         }
+    }
+
+    /// The top edges of the first and last pieces of an update that draw an
+    /// area afresh, from which ``FramebufferPublishPacer`` tells where one
+    /// run of pieces ends and the next begins. Nil when there is none: a
+    /// refinement of an area drawn just before has no place of its own in
+    /// the order the pieces come in, and tables and other records that are
+    /// not pixels draw nothing.
+    static func runOrderTops(
+        _ rects: [(FramebufferRect, Data)]
+    ) -> (first: Int, last: Int)? {
+        var first: Int?
+        var last: Int?
+        for (rect, payload) in rects {
+            switch rect.encoding {
+            case .appleMultiVariantScreenshare:
+                guard payload.count >= 5,
+                      payload[payload.startIndex + 4] == 0 else { continue }
+            case .raw, .zlib, .zrle, .tight, .copyRect:
+                break
+            default:
+                continue
+            }
+            if first == nil { first = Int(rect.y) }
+            last = Int(rect.y)
+        }
+        guard let first, let last else { return nil }
+        return (first, last)
     }
 }
 
@@ -952,8 +989,8 @@ public final class VNCSession {
             guard oldValue != suspendsDisplayPresentation else { return }
             videoBandRenderer.setPresentationSuspended(suspendsDisplayPresentation)
             secondaryVideoBandRenderer.setPresentationSuspended(suspendsDisplayPresentation)
-            if !suspendsDisplayPresentation, renderer != nil {
-                scheduleTrailingSnapshot(interval: 0)
+            if !suspendsDisplayPresentation {
+                requestFramebufferPublish()
             }
         }
     }
@@ -965,11 +1002,13 @@ public final class VNCSession {
     /// frames would otherwise sit unpresented until the next network delta,
     /// which on a static remote screen never comes.
     public func reconcileDisplayPresentation() {
+        let wasSuspended = suspendsDisplayPresentation
         suspendsDisplayPresentation = false
         videoBandRenderer.presentPendingBandsIfAny()
         secondaryVideoBandRenderer.presentPendingBandsIfAny()
-        if renderer != nil, trailingSnapshotTask == nil {
-            scheduleTrailingSnapshot(interval: 0)
+        // Lifting a suspension has asked for the framebuffer already.
+        if !wasSuspended {
+            requestFramebufferPublish()
         }
     }
 
@@ -1110,6 +1149,12 @@ public final class VNCSession {
     /// one, and must never share its decoder or band compositor.
     @ObservationIgnored
     public let secondaryVideoBandRenderer = VideoBandLayerRenderer()
+    /// Shows the framebuffer of a Standard or plain VNC connection when the
+    /// configuration asks for
+    /// ``VNCConfiguration/FramebufferPresentation/layer``. A host adds its
+    /// layer to a view and gives it a frame; the session fills it.
+    @ObservationIgnored
+    public let framebufferPresenter = FramebufferSurfacePresenter()
 
     /// How many pictures each video source of each display has decoded.
     ///
@@ -1155,12 +1200,15 @@ public final class VNCSession {
     private var standardFramebufferGeometrySequence: UInt64 = 0
     @ObservationIgnored
     private var lastFramebufferRenderDiagnosticNanos: UInt64 = 0
-    /// When the last framebuffer image was published to `currentImage`;
-    /// drives the publish-only targetFrameRate throttle.
+    /// Decides, on the render queue, when a changed framebuffer is shown.
     @ObservationIgnored
-    private var lastImagePublishNanos: UInt64 = 0
+    private lazy var framebufferPublishScheduler = FramebufferPublishScheduler(
+        queue: framebufferRenderQueue,
+        timing: framebufferPublishTiming)
+    /// How this connection's server delivers framebuffer updates. Every
+    /// connection starts by asking for each one.
     @ObservationIgnored
-    private var trailingSnapshotTask: Task<Void, Never>?
+    private var framebufferUpdateDelivery = FramebufferUpdateDelivery.requested
     @ObservationIgnored
     private var initialFramePresentationTracker =
         StandardInitialFramePresentationTracker()
@@ -1358,6 +1406,8 @@ public final class VNCSession {
         appleMediaTilesPerFrameOverride = nil
         lastError = nil
         currentImage = nil
+        framebufferPresenter.clear()
+        leftOverFramebufferPictureSize = nil
         remoteCursor = nil
         remoteCursorPresence = .undescribed
         negotiatedCursorRendering = nil
@@ -1451,6 +1501,8 @@ public final class VNCSession {
         framebuffer = nil
         renderer = nil
         currentImage = nil
+        framebufferPresenter.clear()
+        leftOverFramebufferPictureSize = nil
         remoteCursor = nil
         remoteCursorPresence = .undescribed
         negotiatedCursorRendering = nil
@@ -2155,6 +2207,10 @@ public final class VNCSession {
                 download: await transport.supportsAppleFileDownload)
             await handleServerInit(serverInit)
 
+        case .framebufferUpdateDelivery(let delivery):
+            guard transportSession === transport else { return }
+            framebufferUpdateDelivery = delivery
+
         case .framebufferUpdate(let rects):
             // Returning the credit below requests the next incremental frame.
             // Keeping one update in flight prevents stale reference frames
@@ -2395,6 +2451,8 @@ public final class VNCSession {
 
     func updateRemoteDisplayRegions(_ screens: [RFBScreenLayout]) async {
         guard !screens.isEmpty else { return }
+        let shownRegion = presentedFramebufferSurfaceRegion
+        defer { showFramebufferAgainIfRegionChanged(from: shownRegion) }
         remoteDisplayRegionByID.removeAll(keepingCapacity: true)
         remoteDisplayRegionOrder = screens.map(\.id)
         remoteDisplayRegions = screens.map {
@@ -2412,6 +2470,8 @@ public final class VNCSession {
         _ displays: [AppleDisplayInfo]
     ) async {
         guard !displays.isEmpty else { return }
+        let shownRegion = presentedFramebufferSurfaceRegion
+        defer { showFramebufferAgainIfRegionChanged(from: shownRegion) }
         remoteDisplayRegionByID.removeAll(keepingCapacity: true)
         remoteDisplayRegionOrder = displays.map(\.displayIndex)
         remoteDisplayRegions = displays.compactMap { display in
@@ -2473,6 +2533,10 @@ public final class VNCSession {
             }
             return Self.composite(primary, secondary, regions: presentedVideoDisplayRegions) ?? primary
         }
+        if configuration.framebufferPresentation == .layer {
+            // What is on screen, which is already the selected display.
+            return framebufferPresenter.snapshotImage()
+        }
         guard let image = currentImage else { return nil }
         guard let region = presentedFramebufferRegion else { return image }
         let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -2529,10 +2593,21 @@ public final class VNCSession {
     }
 
     public var presentedFramebufferSize: CGSize {
-        presentedFramebufferRegion?.size ?? CGSize(
+        if let leftOverFramebufferPictureSize {
+            return leftOverFramebufferPictureSize
+        }
+        return presentedFramebufferRegion?.size ?? CGSize(
             width: framebufferWidth,
             height: framebufferHeight)
     }
+
+    /// The size of the picture that a connection which has ended left on
+    /// the layer, until another picture replaces it or it is taken away.
+    ///
+    /// With the connection goes what was known of the displays, and the
+    /// picture of the one display that was chosen would be laid out in the
+    /// shape of all of them, stretched, for as long as a reconnect takes.
+    private var leftOverFramebufferPictureSize: CGSize?
 
     public var presentedVideoDisplayRegions: [CGRect] {
         let count = max(1, activeVideoDisplayCount)
@@ -2631,15 +2706,11 @@ public final class VNCSession {
         }
         let presentationGeneration = framebufferPresentationGeneration
 
-        // Publish-only throttle: rects are always applied (persistent codec
-        // state) and the transport credit is always returned, but the
-        // full-framebuffer snapshot + image publish is capped at
-        // targetFrameRate. A trailing snapshot guarantees the final state
-        // always renders after a burst.
-        let publishInterval = UInt64(
-            1_000_000_000 / max(1, configuration.targetFrameRate))
+        // Rectangles are always applied, because codecs keep state from one
+        // to the next, and the transport's credit is always returned.
+        // Showing the result is decided apart from that, on the render queue:
+        // see FramebufferPublishPacer.
         let renderStarted = DispatchTime.now().uptimeNanoseconds
-        let publishDue = renderStarted &- lastImagePublishNanos >= publishInterval
         let carriesFramebufferPixels = StandardFramebufferPresentationPolicy
             .carriesFramebufferPixels(renderRects)
         let initialFramePresentationAllowed = initialFramePresentationTracker
@@ -2648,18 +2719,47 @@ public final class VNCSession {
                 framebufferWidth: framebufferWidth,
                 framebufferHeight: framebufferHeight,
                 displayRegions: remoteDisplayRegions)
+        // Control-only DCT type 2 carries quantization tables, not pixels. It
+        // must never show the newly allocated black framebuffer.
+        let presentable = carriesFramebufferPixels
+            && initialFramePresentationAllowed
+        if presentable {
+            // Set before the batch is handed over: a picture made from it
+            // can reach the main actor ahead of this function's own return.
+            standardFramebufferHasPresentablePixels = true
+        }
+        // A screen that may not change is brought up to date when it may
+        // again, and nothing is copied for it until then.
         let displaySuspended = suspendsDisplayPresentation
             || VNCPresentationPolicy.isPresentationProhibited()
-        let takeSnapshot = publishDue
-            && carriesFramebufferPixels
-            && initialFramePresentationAllowed
-            && !displaySuspended
+        let publish = presentable && !displaySuspended
+            ? makeFramebufferPublish(
+                renderer: renderer,
+                generation: presentationGeneration)
+            : nil
+        let completeness: FramebufferPublishPacer.Completeness =
+            framebufferUpdateDelivery == .pushedInParts ? .partial : .whole
+        let runOrderTops = StandardFramebufferPresentationPolicy
+            .runOrderTops(renderRects)
+        let scheduler = framebufferPublishScheduler
+        let timing = framebufferPublishTiming
         let result = await withCheckedContinuation { continuation in
             framebufferRenderQueue.async {
-                continuation.resume(
-                    returning: renderer.applyBatch(
-                        renderRects,
-                        snapshot: takeSnapshot))
+                scheduler.timing = timing
+                if let runOrderTops {
+                    // Before the pieces are applied: when they begin a new
+                    // run, the picture to show is the one they would draw
+                    // over.
+                    scheduler.willApply(
+                        completeness,
+                        firstTop: runOrderTops.first,
+                        lastTop: runOrderTops.last)
+                }
+                let result = renderer.applyBatch(renderRects, snapshot: false)
+                if let publish {
+                    scheduler.noteUpdate(completeness, takePicture: publish)
+                }
+                continuation.resume(returning: result)
             }
         }
         // The old renderer must finish its serial codec work, but a transport
@@ -2667,9 +2767,6 @@ public final class VNCSession {
         guard transportSession === transport,
               framebufferPresentationGeneration == presentationGeneration,
               self.renderer === renderer else { return false }
-        if carriesFramebufferPixels && initialFramePresentationAllowed {
-            standardFramebufferHasPresentablePixels = true
-        }
         let renderFinished = DispatchTime.now().uptimeNanoseconds
         let renderMilliseconds = (renderFinished &- renderStarted) / 1_000_000
         if renderMilliseconds >= 100,
@@ -2681,7 +2778,7 @@ public final class VNCSession {
             let encodings = renderRects.map { String(describing: $0.0.encoding) }
                 .joined(separator: ",")
             logger.info(
-                "Framebuffer decode/snapshot=\(renderMilliseconds)ms "
+                "Framebuffer decode=\(renderMilliseconds)ms "
                     + "rects=\(renderRects.count) payload=\(payloadBytes)B "
                     + "encodings=\(encodings)")
         }
@@ -2692,27 +2789,6 @@ public final class VNCSession {
         if let width = result.resizedWidth,
            let height = result.resizedHeight {
             await applyDesktopResizeMetadata(width: width, height: height)
-        }
-        // Delivery-time recheck: the device can lock while applyBatch runs on
-        // the render queue, making the pre-render gate sample stale. A
-        // suppressed image falls through to the trailing-snapshot path, whose
-        // task re-gates itself at publish time.
-        if let image = result.image,
-           !suspendsDisplayPresentation,
-           !VNCPresentationPolicy.isPresentationProhibited() {
-            trailingSnapshotTask?.cancel()
-            trailingSnapshotTask = nil
-            currentImage = image
-            lastImagePublishNanos = DispatchTime.now().uptimeNanoseconds
-            considerAppleLoginVisionFrame(
-                .image(image),
-                source: "Standard framebuffer snapshot")
-        } else if (carriesFramebufferPixels && initialFramePresentationAllowed)
-                    || displaySuspended {
-            // Control-only DCT type 2 carries quantization tables, not pixels.
-            // It must never publish the newly allocated black framebuffer or
-            // anchor an image timer before the first image arrives.
-            scheduleTrailingSnapshot(interval: publishInterval)
         }
         switch result.cursorUpdate {
         case .shape(let cursor):
@@ -3055,6 +3131,9 @@ public final class VNCSession {
         negotiatedContentEncryption = nil
         serverCapabilities = nil
         activeVideoDisplayCount = 1
+        if configuration.framebufferPresentation == .layer {
+            leftOverFramebufferPictureSize = framebufferPresenter.presentedPixelSize
+        }
         remoteDisplayRegions = []
         remoteDisplayRegionByID = [:]
         remoteDisplayRegionOrder = []
@@ -4250,57 +4329,179 @@ public final class VNCSession {
         }
     }
 
-    private func scheduleTrailingSnapshot(interval: UInt64) {
-        guard trailingSnapshotTask == nil,
-              !initialFramePresentationTracker.suppressesPresentation,
-              standardFramebufferHasPresentablePixels,
-              let renderer else { return }
-        let presentationGeneration = framebufferPresentationGeneration
-        let cadenceDelay = interval &- min(
-            interval,
-            DispatchTime.now().uptimeNanoseconds &- lastImagePublishNanos)
-        trailingSnapshotTask = Task { [weak self] in
-            try? await Task.sleep(for: .nanoseconds(Int64(cadenceDelay)))
-            guard let self, !Task.isCancelled else { return }
-            guard self.framebufferPresentationGeneration
-                    == presentationGeneration,
-                  self.renderer === renderer else { return }
-            guard !self.initialFramePresentationTracker.suppressesPresentation
-            else {
-                self.trailingSnapshotTask = nil
-                return
+    // MARK: - Showing the framebuffer
+
+    /// A timing for tests, which must not depend on how busy the machine
+    /// running them is.
+    @ObservationIgnored
+    var framebufferPublishTimingForTesting: FramebufferPublishPacer.Timing?
+
+    /// The timing of ``FramebufferPublishPacer`` for this connection.
+    private var framebufferPublishTiming: FramebufferPublishPacer.Timing {
+        if let framebufferPublishTimingForTesting {
+            return framebufferPublishTimingForTesting
+        }
+        var timing = FramebufferPublishPacer.Timing.forFrameRate(
+            configuration.targetFrameRate)
+        if let quietGap = Self.publishTimingOverrides.quietGap {
+            timing.quietGap = quietGap
+            timing.longestQuietGap = max(quietGap, timing.longestQuietGap)
+        }
+        if let longestQuietGap = Self.publishTimingOverrides.longestQuietGap {
+            timing.longestQuietGap = max(timing.quietGap, longestQuietGap)
+        }
+        if let maximumWait = Self.publishTimingOverrides.maximumWait {
+            timing.maximumWait = maximumWait
+        }
+        if let runInterval = Self.publishTimingOverrides.runInterval {
+            timing.minimumRunInterval = runInterval
+        }
+        return timing
+    }
+
+    /// Developer builds can try other timings without being rebuilt. Read
+    /// once: the environment is not something to look up for every update.
+    private static let publishTimingOverrides: (
+        quietGap: UInt64?, longestQuietGap: UInt64?,
+        maximumWait: UInt64?, runInterval: UInt64?
+    ) = {
+        func nanoseconds(_ key: String) -> UInt64? {
+            VNCDiagnostics.value(for: key)
+                .flatMap { UInt64($0) }
+                .map { $0 &* 1_000 }
+        }
+        return (
+            nanoseconds("ROOTSHELL_VNC_PUBLISH_GAP_US"),
+            nanoseconds("ROOTSHELL_VNC_PUBLISH_LONGEST_GAP_US"),
+            nanoseconds("ROOTSHELL_VNC_PUBLISH_MAX_WAIT_US"),
+            nanoseconds("ROOTSHELL_VNC_PUBLISH_RUN_INTERVAL_US"))
+    }()
+
+    /// The part of the framebuffer a display surface holds: the selected
+    /// display in whole pixels, or nil for all of it.
+    private var presentedFramebufferSurfaceRegion: FramebufferDamage.Rect? {
+        guard let region = presentedFramebufferRegion else { return nil }
+        let bounds = CGRect(
+            x: 0, y: 0, width: framebufferWidth, height: framebufferHeight)
+        let crop = region.integral.intersection(bounds)
+        guard !crop.isEmpty, crop != bounds else { return nil }
+        return FramebufferDamage.Rect(
+            x: Int(crop.minX), y: Int(crop.minY),
+            width: Int(crop.width), height: Int(crop.height))
+    }
+
+    /// A display surface holds the selected display and nothing else, so a
+    /// layout that selects other pixels needs a new surface, which a still
+    /// screen would otherwise never get.
+    private func showFramebufferAgainIfRegionChanged(
+        from shownRegion: FramebufferDamage.Rect?
+    ) {
+        guard configuration.framebufferPresentation == .layer,
+              presentedFramebufferSurfaceRegion != shownRegion else { return }
+        requestFramebufferPublish()
+    }
+
+    /// What the publish scheduler calls, on the render queue, when a picture
+    /// of the framebuffer is due. The picture is taken there, where the
+    /// framebuffer is written. What is returned hands it to the main actor,
+    /// which the scheduler does at once or when the picture may be shown.
+    private func makeFramebufferPublish(
+        renderer: FramebufferRenderer,
+        generation: UInt64
+    ) -> @Sendable () -> (() -> Void)? {
+        let usesLayer = configuration.framebufferPresentation == .layer
+        let region = usesLayer ? presentedFramebufferSurfaceRegion : nil
+        return { [weak self] in
+            let frame: StandardFramebufferFrame
+            if usesLayer,
+               let surface = renderer.makeSurfaceFrame(region: region) {
+                frame = .surface(surface, region: region)
+            } else if let image = renderer.snapshot() {
+                frame = .image(image)
+            } else {
+                return nil
             }
-            let queue = self.framebufferRenderQueue
-            let image = await withCheckedContinuation { continuation in
-                queue.async {
-                    continuation.resume(returning: renderer.snapshot())
+            return {
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self?.deliverFramebufferFrame(
+                            frame,
+                            renderer: renderer,
+                            generation: generation)
+                    }
                 }
             }
-            guard !Task.isCancelled,
-                  self.framebufferPresentationGeneration
-                    == presentationGeneration,
-                  self.renderer === renderer else { return }
-            guard !self.initialFramePresentationTracker.suppressesPresentation
-            else {
-                self.trailingSnapshotTask = nil
+        }
+    }
+
+    /// Show a picture the render queue made, unless what it was made for has
+    /// gone in the meantime.
+    private func deliverFramebufferFrame(
+        _ frame: StandardFramebufferFrame,
+        renderer: FramebufferRenderer,
+        generation: UInt64
+    ) {
+        guard framebufferPresentationGeneration == generation,
+              self.renderer === renderer,
+              standardFramebufferHasPresentablePixels,
+              !initialFramePresentationTracker.suppressesPresentation
+        else { return }
+        // The device may have locked since the picture was asked for.
+        // Lifting the suspension asks for a new one.
+        guard !suspendsDisplayPresentation,
+              !VNCPresentationPolicy.isPresentationProhibited() else { return }
+
+        switch frame {
+        case .surface(let surface, let region):
+            guard region == presentedFramebufferSurfaceRegion else {
+                // Another display was chosen while this one was copied.
+                requestFramebufferPublish()
                 return
             }
-            // Delivery-time presentation check: the device may have locked
-            // while this task slept. The suspension-clear reconcile schedules
-            // a fresh trailing snapshot.
-            guard !self.suspendsDisplayPresentation,
-                  !VNCPresentationPolicy.isPresentationProhibited() else {
-                self.trailingSnapshotTask = nil
-                return
+            if currentImage != nil {
+                currentImage = nil
             }
-            if let image {
-                self.currentImage = image
-                self.lastImagePublishNanos = DispatchTime.now().uptimeNanoseconds
-                self.considerAppleLoginVisionFrame(
-                    .image(image),
-                    source: "Standard trailing snapshot")
+            framebufferPresenter.present(surface)
+            leftOverFramebufferPictureSize = nil
+            considerAppleLoginVisionFrame(
+                .pixelBuffer(surface),
+                source: "Standard framebuffer surface")
+        case .image(let image):
+            if configuration.framebufferPresentation == .layer {
+                var presented = image
+                if let region = presentedFramebufferSurfaceRegion,
+                   let cropped = image.cropping(to: CGRect(
+                    x: region.x, y: region.y,
+                    width: region.width, height: region.height)) {
+                    presented = cropped
+                }
+                framebufferPresenter.present(presented)
+            } else {
+                if framebufferPresenter.hasContents {
+                    framebufferPresenter.clear()
+                }
+                currentImage = image
             }
-            self.trailingSnapshotTask = nil
+            leftOverFramebufferPictureSize = nil
+            considerAppleLoginVisionFrame(
+                .image(image),
+                source: "Standard framebuffer snapshot")
+        }
+    }
+
+    /// Show the framebuffer as it is now, whether or not it has just
+    /// changed: what a screen that was not allowed to change needs once it
+    /// may again. Does nothing until this connection has a whole picture.
+    private func requestFramebufferPublish() {
+        guard !initialFramePresentationTracker.suppressesPresentation,
+              standardFramebufferHasPresentablePixels,
+              let renderer else { return }
+        let publish = makeFramebufferPublish(
+            renderer: renderer,
+            generation: framebufferPresentationGeneration)
+        let scheduler = framebufferPublishScheduler
+        framebufferRenderQueue.async {
+            scheduler.publishNow(publish)
         }
     }
 
@@ -4309,11 +4510,13 @@ public final class VNCSession {
     /// the replacement generation establishes complete initial coverage.
     private func invalidateStandardFramebufferPresentation() {
         framebufferPresentationGeneration &+= 1
-        trailingSnapshotTask?.cancel()
-        trailingSnapshotTask = nil
+        let scheduler = framebufferPublishScheduler
+        framebufferRenderQueue.async {
+            scheduler.reset()
+        }
+        framebufferUpdateDelivery = .requested
         initialFramePresentationTracker.reset()
         standardFramebufferHasPresentablePixels = false
-        lastImagePublishNanos = 0
         deferredFramebufferRects.removeAll(keepingCapacity: true)
         deferredFramebufferBytes = 0
     }

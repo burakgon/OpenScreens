@@ -131,12 +131,25 @@ public struct ConnectionTarget: Hashable, Sendable {
         components.scheme = "vnc"
         components.host = computer.host.contains(":") ? "[\(computer.host)]" : computer.host
         if let username = computer.username, !username.isEmpty {
-            components.user = username
+            components.percentEncodedUser = escapedUserName(username)
         }
         if computer.port != Computer.defaultPort {
             components.port = computer.port
         }
         return components.url
+    }
+
+    /// A user name as a link carries it: everything but letters, digits and
+    /// `-._~` escaped.
+    ///
+    /// It is escaped here and not left to the system, which has changed its
+    /// mind about a colon. The Foundation of macOS 27 escapes one in a user
+    /// name and the one before it leaves it alone, and a link with a colon
+    /// there reads back as a user name and a password.
+    static func escapedUserName(_ name: String) -> String {
+        let plain = CharacterSet(charactersIn:
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return name.addingPercentEncoding(withAllowedCharacters: plain) ?? name
     }
 
     // MARK: - Helpers

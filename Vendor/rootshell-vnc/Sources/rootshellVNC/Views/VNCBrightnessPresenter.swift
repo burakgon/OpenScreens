@@ -81,6 +81,11 @@ final class VNCBrightnessPresenter {
     ])
     private lazy var kernel = CIColorKernel(source: Self.kernelSource)
 
+    /// The picture last given, and the image that is made of it to be
+    /// brightened. The image is made when the picture is first brightened:
+    /// a session gives a picture for every frame whether it is brightened
+    /// or not, and making an image of each was work for nothing.
+    private var latestPixelBuffer: CVPixelBuffer?
     private var latestSource: CIImage?
     private var requestedGain = 1.0
     private var pool: CVPixelBufferPool?
@@ -102,6 +107,7 @@ final class VNCBrightnessPresenter {
     }
 
     func setSource(_ image: CGImage?, gain: Double) {
+        latestPixelBuffer = nil
         latestSource = image.map {
             CIImage(cgImage: $0, options: [.colorSpace: sourceColorSpace])
         }
@@ -110,11 +116,28 @@ final class VNCBrightnessPresenter {
     }
 
     func setSource(_ pixelBuffer: CVPixelBuffer?, gain: Double) {
-        latestSource = pixelBuffer.map {
-            CIImage(cvPixelBuffer: $0, options: [.colorSpace: sourceColorSpace])
-        }
+        latestPixelBuffer = pixelBuffer
+        latestSource = nil
         requestedGain = gain
         renderLatestSource()
+    }
+
+    private func sourceImage() -> CIImage? {
+        if let latestSource { return latestSource }
+        guard let buffer = latestPixelBuffer else { return nil }
+        // A picture that says what its colours are is read as it says:
+        // a decoded one does, and so does a stitched one. One that says
+        // nothing is taken for sRGB.
+        let image = Self.saysItsColours(buffer)
+            ? CIImage(cvPixelBuffer: buffer)
+            : CIImage(cvPixelBuffer: buffer, options: [.colorSpace: sourceColorSpace])
+        latestSource = image
+        return image
+    }
+
+    private static func saysItsColours(_ buffer: CVPixelBuffer) -> Bool {
+        CVBufferCopyAttachment(buffer, kCVImageBufferCGColorSpaceKey, nil) != nil
+            || CVBufferCopyAttachment(buffer, kCVImageBufferColorPrimariesKey, nil) != nil
     }
 
     func setGain(_ gain: Double) {
@@ -124,6 +147,7 @@ final class VNCBrightnessPresenter {
     }
 
     func reset() {
+        latestPixelBuffer = nil
         latestSource = nil
         requestedGain = 1.0
         clearBoostedContent()
@@ -134,7 +158,7 @@ final class VNCBrightnessPresenter {
     private func renderLatestSource() {
         let gain = VNCBrightnessCapability.effectiveGain(requestedGain)
         guard gain > 1.0,
-              let source = latestSource,
+              let source = sourceImage(),
               let kernel else {
             clearBoostedContent()
             return
@@ -183,6 +207,9 @@ final class VNCBrightnessPresenter {
     }
 
     private func clearBoostedContent() {
+        // With nothing shown there is nothing to take away, and this is
+        // asked with every picture of a session that is not brightened.
+        guard layer.contents != nil || displayedBuffer != nil else { return }
         VNCBrightnessCapability.setContentHeadroom(1.0, on: layer)
         CATransaction.begin()
         CATransaction.setDisableActions(true)

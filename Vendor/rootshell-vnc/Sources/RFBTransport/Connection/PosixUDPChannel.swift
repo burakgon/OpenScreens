@@ -111,6 +111,15 @@ enum PosixUDPAddressFamily: Sendable, Equatable {
     }
 }
 
+/// The bytes a read source reads a datagram into, large enough for the
+/// largest there can be. Only the source's handler touches it, and that runs
+/// on one serial queue.
+private final class ReadBuffer: @unchecked Sendable {
+    let bytes = UnsafeMutableRawBufferPointer.allocate(byteCount: 65_536, alignment: 16)
+
+    deinit { bytes.deallocate() }
+}
+
 /// A UDP channel backed directly by a POSIX socket.
 ///
 /// The media transport requires a symmetric-port UDP socket configured as
@@ -440,19 +449,22 @@ public actor PosixUDPChannel {
     private func startReadSource() {
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: readQueue)
         let capturedFD = fd
+        // What the socket is read into, for as long as the source lives.
+        // Made anew every time there was something to read, it was 64 KB set
+        // to nought a few thousand times a second for a stream of video.
+        let buffer = ReadBuffer()
         source.setEventHandler { [weak self] in
             // Drain the socket as fast as possible into a batch (a Task per
             // datagram was slow enough that the kernel buffer overflowed even
             // on loopback), then publish the batch under the state lock, still
             // on this serial read queue — NEVER via a spawned Task, which has
             // no FIFO guarantee and reordered batches under load.
-            var buffer = [UInt8](repeating: 0, count: 65_536)
             var batch: [PosixUDPDatagram] = []
             while true {
-                let n = recv(capturedFD, &buffer, buffer.count, 0)
-                if n > 0 {
+                let n = recv(capturedFD, buffer.bytes.baseAddress, buffer.bytes.count, 0)
+                if n > 0, let read = buffer.bytes.baseAddress {
                     batch.append(PosixUDPDatagram(
-                        data: Data(buffer[0..<n]),
+                        data: Data(bytes: read, count: n),
                         arrivalNanos: DispatchTime.now().uptimeNanoseconds))
                 } else {
                     break

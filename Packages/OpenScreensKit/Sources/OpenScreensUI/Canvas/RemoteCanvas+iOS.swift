@@ -30,13 +30,13 @@ public struct RemoteCanvas: UIViewRepresentable {
 public final class RemoteCanvasView: UIView {
     let session: RemoteSession
 
-    /// Standard-mode framebuffer. High Performance video lives in the
-    /// engine's own layers, hosted alongside this one.
     /// Holds everything that is part of the picture, and keeps it to the
     /// part of the screen the picture has: a picture zoomed in, or slid up
     /// from under a keyboard, would otherwise run on under the status bar.
     private let pictureLayer = CALayer()
-    private let imageLayer = CALayer()
+    /// The Standard-mode framebuffer, which the engine draws on a layer of
+    /// its own, as it does High Performance video. Both are hosted here.
+    private var framebufferLayer: CALayer { session.engine.framebufferPresenter.layer }
     /// The pointer, drawn locally so it moves without waiting for the network.
     private let cursorLayer = CALayer()
     private var isTracking = false
@@ -83,14 +83,10 @@ public final class RemoteCanvasView: UIView {
         isMultipleTouchEnabled = true
         clipsToBounds = true
 
-        imageLayer.contentsGravity = .resize
-        imageLayer.minificationFilter = .trilinear
-        imageLayer.magnificationFilter = .linear
-        imageLayer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
         pictureLayer.masksToBounds = true
         pictureLayer.actions = ["bounds": NSNull(), "position": NSNull()]
         layer.addSublayer(pictureLayer)
-        pictureLayer.addSublayer(imageLayer)
+        pictureLayer.addSublayer(session.engine.framebufferPresenter.layer)
         pictureLayer.addSublayer(session.engine.videoBandRenderer.containerLayer)
         pictureLayer.addSublayer(session.engine.secondaryVideoBandRenderer.containerLayer)
 
@@ -124,7 +120,6 @@ public final class RemoteCanvasView: UIView {
             if !isTracking {
                 isTracking = true
                 track(.layout)
-                track(.frame)
                 track(.cursor)
                 track(.focus)
             }
@@ -137,7 +132,7 @@ public final class RemoteCanvasView: UIView {
     }
 
     private enum Tracked: Sendable {
-        case layout, frame, cursor, focus
+        case layout, cursor, focus
     }
 
     /// Re-runs one of the update passes whenever something it read changes.
@@ -146,7 +141,6 @@ public final class RemoteCanvasView: UIView {
         withObservationTracking {
             switch subject {
             case .layout: applyLayout()
-            case .frame: applyFrame()
             case .cursor: applyCursor()
             case .focus: applyFocus()
             }
@@ -295,9 +289,9 @@ public final class RemoteCanvasView: UIView {
         // is placed in the view's own terms, and only cut to the area.
         pictureLayer.bounds = area
         pictureLayer.position = CGPoint(x: area.midX, y: area.midY)
-        imageLayer.isHidden = isVideo
-        imageLayer.contentsScale = scale
-        imageLayer.frame = content
+        framebufferLayer.isHidden = isVideo
+        framebufferLayer.contentsScale = scale
+        framebufferLayer.frame = content
 
         let primary = engine.videoBandRenderer
         let secondary = engine.secondaryVideoBandRenderer
@@ -323,25 +317,6 @@ public final class RemoteCanvasView: UIView {
         }
         CATransaction.commit()
         positionCursor()
-    }
-
-    private func applyFrame() {
-        let engine = session.engine
-        guard let image = engine.currentImage else {
-            if imageLayer.contents != nil, !engine.isHighPerformanceMode {
-                imageLayer.contents = nil
-            }
-            return
-        }
-        var presented = image
-        if let region = engine.presentedFramebufferRegion {
-            let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-            let crop = region.integral.intersection(bounds)
-            if !crop.isEmpty, crop != bounds, let cropped = image.cropping(to: crop) {
-                presented = cropped
-            }
-        }
-        imageLayer.contents = presented
     }
 
     // MARK: - Pointer drawing

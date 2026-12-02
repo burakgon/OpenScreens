@@ -2192,3 +2192,128 @@ private final class LockedResizeSettledStates: @unchecked Sendable {
         return values
     }
 }
+
+// MARK: - How framebuffer updates are delivered
+
+extension TransportSessionScriptedTests {
+    /// A Mac that has been asked to send updates as the screen changes sends
+    /// one change as a run of small ones. Whoever shows the framebuffer has
+    /// to know before the first of them, or it shows the run piece by piece.
+    func testAMacSaysItPushesUpdatesBeforeTheFirstOneItPushes() async throws {
+        let width: UInt16 = 2
+        let height: UInt16 = 1
+        var displayInfo = Data(repeating: 0, count: 78)
+        displayInfo[1] = 76
+        displayInfo[21] = 1
+        displayInfo[41] = 7
+        displayInfo[55] = UInt8(height)
+        displayInfo[57] = UInt8(width)
+        let bootstrap = Self.framebufferUpdate([
+            (Self.rectangleHeader(x: 0, y: 0, width: 0, height: 0, encoding: 1105), displayInfo),
+            (Self.rectangleHeader(
+                x: 0, y: 0, width: width, height: height,
+                encoding: Encoding.appleMultiVariantScreenshare.rawValue),
+             Data([0, 0, 0, 1, 0])),
+        ])
+        let pushed = Self.framebufferUpdate([
+            (Self.rectangleHeader(
+                x: 0, y: 0, width: width, height: height,
+                encoding: Encoding.raw.rawValue),
+             Data(repeating: 0x7f, count: Int(width) * Int(height) * 4)),
+        ])
+        let subscription = ClientMessage.appleAutoFramebufferUpdate(
+            intervalMilliseconds: 0,
+            x: 0, y: 0, width: width, height: height
+        ).serialize()
+
+        let connection = ScriptedRFBConnection()
+        var script = ProtocolVersion.apple.wireBytes()
+        script.append(contentsOf: [1, SecurityType.none.rawValue])
+        script.append(contentsOf: [0, 0, 0, 0])
+        script.append(Self.serverInitMessage(width: width, height: height, name: "apple-scripted"))
+        script.append(bootstrap)
+        await connection.enqueueServerBytes(script)
+
+        let session = TransportSession(
+            host: "scripted.test",
+            port: 5900,
+            password: "",
+            preferredEncodings: Self.appleDCTEncodings,
+            displayCount: 1,
+            connection: connection)
+        let story = Task { () -> [String] in
+            var seen: [String] = []
+            for await event in session.events {
+                switch event {
+                case .framebufferUpdate:
+                    seen.append("update")
+                    try? await session.finishFramebufferUpdate()
+                case .framebufferUpdateDelivery(.pushedInParts):
+                    seen.append("pushed in parts")
+                case .framebufferUpdateDelivery(.requested):
+                    seen.append("requested")
+                default:
+                    continue
+                }
+                if seen.filter({ $0 == "update" }).count == 2 { break }
+            }
+            return seen
+        }
+
+        try await session.connect()
+        let subscribed = await Self.waitUntil {
+            Self.occurrenceCount(of: subscription, in: await connection.sentBytes()) == 1
+        }
+        XCTAssertTrue(subscribed)
+        await connection.enqueueServerBytes(pushed)
+
+        let seen = await Self.withTimeout(seconds: 3) { await story.value }
+        XCTAssertEqual(seen, ["update", "pushed in parts", "update"])
+        await session.disconnect()
+    }
+
+    /// An ordinary server answers requests, which is where every connection
+    /// starts, so nothing is said about it.
+    func testAServerThatAnswersRequestsSaysNothingAboutDelivery() async throws {
+        let connection = ScriptedRFBConnection()
+        var script = Data("RFB 003.008\n".utf8)
+        script.append(contentsOf: [1, SecurityType.none.rawValue])
+        script.append(contentsOf: [0, 0, 0, 0])
+        script.append(Self.serverInitMessage(width: 2, height: 1, name: "plain"))
+        let update = Self.framebufferUpdate([
+            (Self.rectangleHeader(
+                x: 0, y: 0, width: 2, height: 1, encoding: Encoding.raw.rawValue),
+             Data(repeating: 0x7f, count: 8)),
+        ])
+        script.append(update)
+        script.append(update)
+        await connection.enqueueServerBytes(script)
+
+        let session = TransportSession(
+            host: "scripted.test",
+            port: 5900,
+            password: "",
+            connection: connection)
+        let story = Task { () -> [String] in
+            var seen: [String] = []
+            for await event in session.events {
+                switch event {
+                case .framebufferUpdate:
+                    seen.append("update")
+                    try? await session.finishFramebufferUpdate()
+                case .framebufferUpdateDelivery:
+                    seen.append("delivery")
+                default:
+                    continue
+                }
+                if seen.filter({ $0 == "update" }).count == 2 { break }
+            }
+            return seen
+        }
+
+        try await session.connect()
+        let seen = await Self.withTimeout(seconds: 3) { await story.value }
+        XCTAssertEqual(seen, ["update", "update"])
+        await session.disconnect()
+    }
+}

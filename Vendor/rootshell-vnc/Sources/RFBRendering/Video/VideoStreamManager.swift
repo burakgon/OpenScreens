@@ -1282,7 +1282,13 @@ public final class VideoStreamManager: @unchecked Sendable {
                     status: status,
                     presentationTime: pts,
                     ssrc: frameTag)
-            })
+            },
+            // One tile is the whole picture and is shown as the decoder
+            // made it. Several are bands, and the stitching that makes one
+            // picture of them draws each from the decoder's format itself:
+            // drawing them into BGRA first was a second drawing of every
+            // band, for nothing.
+            deliversDecodedPictures: true)
     }
 
     private func logMultiNALAccessUnitIfNeeded(don: UInt16, count: Int) {

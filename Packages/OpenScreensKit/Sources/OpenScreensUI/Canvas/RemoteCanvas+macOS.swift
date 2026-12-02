@@ -26,9 +26,9 @@ public struct RemoteCanvas: NSViewRepresentable {
 public final class RemoteCanvasView: NSView {
     private let session: RemoteSession
 
-    /// Standard-mode framebuffer. High Performance video lives in the
-    /// engine's own layers, which are hosted alongside this one.
-    private let imageLayer = CALayer()
+    /// The Standard-mode framebuffer, which the engine draws on a layer of
+    /// its own, as it does High Performance video. Both are hosted here.
+    private var framebufferLayer: CALayer { session.engine.framebufferPresenter.layer }
 
     private var isTracking = false
     private var trackingArea: NSTrackingArea?
@@ -59,11 +59,7 @@ public final class RemoteCanvasView: NSView {
         layer = root
         wantsLayer = true
 
-        imageLayer.contentsGravity = .resize
-        imageLayer.minificationFilter = .trilinear
-        imageLayer.magnificationFilter = .linear
-        imageLayer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
-        root.addSublayer(imageLayer)
+        root.addSublayer(session.engine.framebufferPresenter.layer)
         root.addSublayer(session.engine.videoBandRenderer.containerLayer)
         root.addSublayer(session.engine.secondaryVideoBandRenderer.containerLayer)
 
@@ -90,7 +86,6 @@ public final class RemoteCanvasView: NSView {
             if !isTracking {
                 isTracking = true
                 track(.layout)
-                track(.frame)
                 track(.cursor)
                 track(.focus)
             }
@@ -122,7 +117,7 @@ public final class RemoteCanvasView: NSView {
     // MARK: - Observation
 
     private enum Tracked: Sendable {
-        case layout, frame, cursor, focus
+        case layout, cursor, focus
     }
 
     /// Re-runs one of the update passes whenever something it read changes.
@@ -131,7 +126,6 @@ public final class RemoteCanvasView: NSView {
         withObservationTracking {
             switch subject {
             case .layout: applyLayout()
-            case .frame: applyFrame()
             case .cursor: applyCursor()
             case .focus: applyFocus()
             }
@@ -191,9 +185,9 @@ public final class RemoteCanvasView: NSView {
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        imageLayer.isHidden = isVideo
-        imageLayer.contentsScale = scale
-        imageLayer.frame = layerRect(content)
+        framebufferLayer.isHidden = isVideo
+        framebufferLayer.contentsScale = scale
+        framebufferLayer.frame = layerRect(content)
 
         let primary = engine.videoBandRenderer
         let secondary = engine.secondaryVideoBandRenderer
@@ -221,25 +215,6 @@ public final class RemoteCanvasView: NSView {
         CATransaction.commit()
 
         window?.invalidateCursorRects(for: self)
-    }
-
-    private func applyFrame() {
-        let engine = session.engine
-        guard let image = engine.currentImage else {
-            if imageLayer.contents != nil, !engine.isHighPerformanceMode {
-                imageLayer.contents = nil
-            }
-            return
-        }
-        var presented = image
-        if let region = engine.presentedFramebufferRegion {
-            let bounds = CGRect(x: 0, y: 0, width: image.width, height: image.height)
-            let crop = region.integral.intersection(bounds)
-            if !crop.isEmpty, crop != bounds, let cropped = image.cropping(to: crop) {
-                presented = cropped
-            }
-        }
-        imageLayer.contents = presented
     }
 
     // MARK: - Cursor

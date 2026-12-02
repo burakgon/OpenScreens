@@ -225,6 +225,64 @@ public final class Framebuffer: @unchecked Sendable {
         return context.makeImage()
     }
 
+    /// Copy rectangles of the framebuffer into a 32-bit BGRA destination,
+    /// making every copied pixel opaque. Thread-safe.
+    ///
+    /// The destination holds the part of the framebuffer that starts at
+    /// `origin` and is `width` by `height` pixels: all of it, or one display
+    /// of several. Rectangles are in framebuffer coordinates, and what lies
+    /// outside the destination is left out.
+    ///
+    /// The framebuffer's fourth byte is padding that many servers send as
+    /// zero. A display surface reads that byte as alpha, so it is set here,
+    /// in the same pass that moves the pixels.
+    ///
+    /// Returns false, having copied nothing, when the destination does not
+    /// lie inside the framebuffer or its pixels cannot be presented this way.
+    public func copyOpaqueBGRA(
+        _ rects: [FramebufferDamage.Rect],
+        to destination: UnsafeMutableRawPointer,
+        bytesPerRow destinationBytesPerRow: Int,
+        origin: (x: Int, y: Int) = (0, 0),
+        width destinationWidth: Int,
+        height destinationHeight: Int
+    ) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+
+        guard destinationWidth > 0, destinationHeight > 0,
+              origin.x >= 0, origin.y >= 0,
+              origin.x + destinationWidth <= width,
+              origin.y + destinationHeight <= height,
+              destinationBytesPerRow >= destinationWidth * 4,
+              bytesPerPixel == 4 || bytesPerPixel == 2 else { return false }
+
+        for rect in rects {
+            let minX = max(rect.x, origin.x)
+            let minY = max(rect.y, origin.y)
+            let maxX = min(rect.x + rect.width, origin.x + destinationWidth)
+            let maxY = min(rect.y + rect.height, origin.y + destinationHeight)
+            guard maxX > minX, maxY > minY else { continue }
+            let columns = maxX - minX
+            let rows = maxY - minY
+            let source = pixelData.advanced(by: minY * bytesPerRow + minX * bytesPerPixel)
+            let target = destination.advanced(
+                by: (minY - origin.y) * destinationBytesPerRow + (minX - origin.x) * 4)
+            if bytesPerPixel == 4 {
+                OpaquePixelCopy.copyBGRX(
+                    from: source, bytesPerRow: bytesPerRow,
+                    to: target, bytesPerRow: destinationBytesPerRow,
+                    width: columns, height: rows)
+            } else {
+                OpaquePixelCopy.expandXRGB1555(
+                    from: source, bytesPerRow: bytesPerRow,
+                    to: target, bytesPerRow: destinationBytesPerRow,
+                    width: columns, height: rows)
+            }
+        }
+        return true
+    }
+
     /// Get the raw pixel data for a region (for testing). Thread-safe.
     public func getPixels(x: Int, y: Int, width w: Int, height h: Int) -> Data {
         lock.lock()

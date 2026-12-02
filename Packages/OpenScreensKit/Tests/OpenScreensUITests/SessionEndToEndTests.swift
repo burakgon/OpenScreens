@@ -78,6 +78,100 @@ struct SessionEndToEndTests {
         #expect(pixels.isClose(to: (255, 255, 255), atX: 280, y: 170))  // bottom right: white
     }
 
+    /// The picture is drawn on a layer of the engine's own, which the canvas
+    /// hosts, and only what changed on the remote screen is copied to it.
+    /// Publishing a copy of the whole screen for every change is what made a
+    /// Standard session slow, so the session must not go back to it.
+    @Test func thePictureIsDrawnOnTheEnginesLayerAndFollowsTheScreen() async throws {
+        let (session, server, model) = try await makeSession()
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        let canvas = RemoteCanvasView(session: session)
+        let presenter = session.engine.framebufferPresenter
+        #expect(presenter.layer.superlayer != nil)
+        #expect(canvas.layer != nil)
+        #expect(!presenter.hasContents)
+
+        session.start()
+        #expect(await waitUntil { session.phase == .connected })
+        #expect(await waitUntil { presenter.hasContents })
+        #expect(presenter.layer.contents != nil)
+        #expect(presenter.presentedPixelSize == CGSize(width: 320, height: 200))
+        #expect(session.engine.currentImage == nil)
+
+        // The remote screen changes, and the layer shows the change.
+        let shownBefore = presenter.presentedFrameCount
+        server.setImage(try #require(DemoDesktop.image(width: 320, height: 200, style: .sunrise)))
+        #expect(await waitUntil { presenter.presentedFrameCount > shownBefore })
+        let followed = await waitUntil {
+            guard let image = session.screenshot(), let pixels = Pixels(image) else { return false }
+            return [(10, 10), (160, 100), (300, 190)].allSatisfy { x, y in
+                let colour = server.color(atX: x, y: y)
+                return pixels.isClose(
+                    to: (Int(colour.red), Int(colour.green), Int(colour.blue)), atX: x, y: y)
+            }
+        }
+        #expect(followed)
+        #expect(session.engine.currentImage == nil)
+
+        // A session that has ended leaves nothing on the layer.
+        session.end()
+        #expect(await waitUntil { !presenter.hasContents })
+    }
+
+    /// "Frames" in the statistics is how many pictures a second were put on
+    /// the screen. It used to count the updates a server sent, which are not
+    /// pictures: a Mac sends one change of its screen as a dozen of them,
+    /// and a desktop doing fifty frames a second read as five hundred and
+    /// fifty.
+    @Test func framesInTheStatisticsArePicturesShownNotUpdatesReceived() async throws {
+        let (session, server, model) = try await makeSession()
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        session.start()
+        #expect(await waitUntil { session.phase == .connected })
+        let presenter = session.engine.framebufferPresenter
+        #expect(await waitUntil { presenter.hasContents })
+
+        // An update that arrives while the picture may not change is taken
+        // in and not shown: an update, and no picture.
+        session.engine.suspendsDisplayPresentation = true
+        await session.sampleStatistics()
+        let updatesBefore = try #require(await session.engine.currentStatistics())
+            .transport.framebufferUpdateCount
+        let shownBefore = presenter.presentedFrameCount
+        server.setImage(try #require(DemoDesktop.image(width: 320, height: 200, style: .sunrise)))
+        var arrived = false
+        for _ in 0..<400 where !arrived {
+            let updates = await session.engine.currentStatistics()?.transport.framebufferUpdateCount
+            arrived = (updates ?? 0) > updatesBefore
+            if !arrived {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+        }
+        #expect(arrived, "the server's change never arrived")
+        // A rate is counted over a fifth of a second or more.
+        try await Task.sleep(for: .milliseconds(300))
+        await session.sampleStatistics()
+        #expect(presenter.presentedFrameCount == shownBefore)
+        #expect(session.statistics?.framesPerSecond == 0)
+
+        // Shown, it counts.
+        session.engine.suspendsDisplayPresentation = false
+        #expect(await waitUntil { presenter.presentedFrameCount > shownBefore })
+        try await Task.sleep(for: .milliseconds(300))
+        await session.sampleStatistics()
+        let shownSince = presenter.presentedFrameCount - shownBefore
+        let reading = try #require(session.statistics?.framesPerSecond)
+        #expect(reading > 0)
+        // No more than what was shown, over no less than the wait.
+        #expect(reading <= Double(shownSince) / 0.3)
+    }
+
     /// A session keeps a picture of the screen it showed for the computer's
     /// card. The model these tests use touches no disk, and that has to go
     /// for the picture too: these tests are run on machines whose owner uses

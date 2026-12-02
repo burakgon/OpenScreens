@@ -42,6 +42,63 @@ final class VNCBrightnessPresenterTests: XCTestCase {
             kCVPixelFormatType_64RGBAHalf)
     }
 
+    /// A session gives its pictures whether they are brightened or not, and
+    /// the one it gave last is the one to brighten when the gain is raised.
+    func testAPictureGivenBeforeTheGainWasRaisedIsBrightenedWhenItIs() throws {
+        guard VNCBrightnessCapability.isEDRPresentationAvailable else { return }
+        let presenter = VNCBrightnessPresenter(contentsGravity: .resize)
+        presenter.setSource(try makePixelBuffer(), gain: 1.0)
+        XCTAssertFalse(presenter.isPresentingBoostedContent)
+
+        presenter.setGain(1.5)
+
+        XCTAssertTrue(presenter.isPresentingBoostedContent)
+        XCTAssertEqual(
+            presenter.presentedPixelFormat,
+            kCVPixelFormatType_64RGBAHalf)
+    }
+
+    func testLoweringTheGainAgainTakesTheBrightenedPictureAway() throws {
+        guard VNCBrightnessCapability.isEDRPresentationAvailable else { return }
+        let presenter = VNCBrightnessPresenter(contentsGravity: .resize)
+        presenter.setSource(try makePixelBuffer(), gain: 1.5)
+        XCTAssertTrue(presenter.isPresentingBoostedContent)
+
+        presenter.setSource(try makePixelBuffer(), gain: 1.0)
+
+        XCTAssertFalse(presenter.isPresentingBoostedContent)
+        XCTAssertNil(presenter.presentedPixelFormat)
+    }
+
+    func testAfterAResetThereIsNoPictureLeftToBrighten() throws {
+        guard VNCBrightnessCapability.isEDRPresentationAvailable else { return }
+        let presenter = VNCBrightnessPresenter(contentsGravity: .resize)
+        presenter.setSource(try makePixelBuffer(), gain: 1.0)
+
+        presenter.reset()
+        presenter.setGain(1.5)
+
+        XCTAssertFalse(presenter.isPresentingBoostedContent)
+    }
+
+    private func makePixelBuffer() throws -> CVPixelBuffer {
+        var buffer: CVPixelBuffer?
+        let attributes: [String: Any] = [
+            kCVPixelBufferIOSurfacePropertiesKey as String: [:] as [String: Any],
+        ]
+        XCTAssertEqual(
+            CVPixelBufferCreate(
+                kCFAllocatorDefault, 4, 4, kCVPixelFormatType_32BGRA,
+                attributes as CFDictionary, &buffer),
+            kCVReturnSuccess)
+        let made = try XCTUnwrap(buffer)
+        CVPixelBufferLockBaseAddress(made, [])
+        defer { CVPixelBufferUnlockBaseAddress(made, []) }
+        let bytes = try XCTUnwrap(CVPixelBufferGetBaseAddress(made))
+        memset(bytes, 0xc0, CVPixelBufferGetBytesPerRow(made) * 4)
+        return made
+    }
+
     private func makeImage() throws -> CGImage {
         let context = try XCTUnwrap(CGContext(
             data: nil,

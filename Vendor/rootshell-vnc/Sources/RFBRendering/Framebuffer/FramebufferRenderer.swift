@@ -1,5 +1,6 @@
 import Foundation
 import CoreGraphics
+import CoreVideo
 import ImageIO
 import RFBProtocol
 
@@ -49,6 +50,10 @@ public final class FramebufferRenderer: @unchecked Sendable {
     private var tightDecoder: TightEncodingRenderer
     private var appleDCTDecoder: AppleAdaptiveDCTDecoder
     private var appleCursorCache: [UInt32: RemoteCursor] = [:]
+    /// What has been written since the last surface frame was made. Like the
+    /// decoders, it belongs to the one queue that applies updates.
+    private var pendingDamage = FramebufferDamage.everything
+    private let surfaceStore = FramebufferSurfaceStore()
 
     public init(framebuffer: Framebuffer, pixelFormat: PixelFormat) {
         self.framebuffer = framebuffer
@@ -63,6 +68,9 @@ public final class FramebufferRenderer: @unchecked Sendable {
     /// Apply a rectangle update to the framebuffer.
     /// `data` contains the encoding-specific payload.
     public func applyRect(rect: FramebufferRect, data: Data) throws {
+        // Noted before decoding: a rectangle that fails part-way has still
+        // written some of its pixels.
+        noteDamage(for: rect, payload: data)
         switch rect.encoding {
         case .raw:
             rawDecoder.render(
@@ -180,6 +188,9 @@ public final class FramebufferRenderer: @unchecked Sendable {
 
     /// Apply a CopyRect (data contains srcX, srcY as 2 UInt16s).
     public func applyCopyRect(rect: FramebufferRect, srcX: UInt16, srcY: UInt16) {
+        pendingDamage.add(
+            x: Int(rect.x), y: Int(rect.y),
+            width: Int(rect.width), height: Int(rect.height))
         framebuffer.copyRect(
             srcX: Int(srcX),
             srcY: Int(srcY),
@@ -195,9 +206,49 @@ public final class FramebufferRenderer: @unchecked Sendable {
         framebuffer.createImage()
     }
 
+    /// A display surface holding the framebuffer as it is now, for a layer to
+    /// show without the picture being copied again. Only what was written
+    /// since that surface was last used is copied into it.
+    ///
+    /// Call it from the queue that applies updates. Nil when no surface could
+    /// be made; `snapshot()` still works then.
+    ///
+    /// - Parameter region: The part of the framebuffer to show, for one
+    ///   display of several. Nil shows all of it.
+    public func makeSurfaceFrame(
+        region: FramebufferDamage.Rect? = nil
+    ) -> CVPixelBuffer? {
+        let damage = pendingDamage
+        pendingDamage = .nothing
+        return surfaceStore.makeFrame(
+            from: framebuffer, damage: damage, region: region)
+    }
+
+    /// Pixels copied to make the most recent surface frame.
+    public var lastSurfaceFrameCopiedPixelCount: Int {
+        surfaceStore.lastCopiedPixelCount
+    }
+
     /// Handle desktop resize.
     public func handleDesktopResize(width: UInt16, height: UInt16) {
         framebuffer.resize(width: Int(width), height: Int(height))
+        pendingDamage = .everything
+    }
+
+    private func noteDamage(for rect: FramebufferRect, payload: Data) {
+        var width = Int(rect.width)
+        var height = Int(rect.height)
+        if rect.encoding == .appleMultiVariantScreenshare {
+            if payload.count >= 5, payload[payload.startIndex + 4] == 2 {
+                // Quantization tables: no pixels.
+                return
+            }
+            // The codec draws whole 8 by 8 tiles, so a rectangle that is not
+            // a multiple of eight is written past its right and bottom edges.
+            width = (width + 7) / 8 * 8
+            height = (height + 7) / 8 * 8
+        }
+        pendingDamage.add(x: Int(rect.x), y: Int(rect.y), width: width, height: height)
     }
 }
 
