@@ -1109,7 +1109,8 @@ public final class RemoteSession: Identifiable {
     ///
     /// A Mac replays the event as a wheel of its own, acceleration included;
     /// it reads an RFB wheel-button click as a one-point scroll. Other
-    /// servers get one wheel click per line from the engine's fallback.
+    /// servers get one wheel click per line from the engine's fallback, and
+    /// no more than eight for one event.
     public func scrollWheel(
         lines: (x: Int, y: Int),
         fixed: (x: Int, y: Int),
@@ -1117,9 +1118,42 @@ public final class RemoteSession: Identifiable {
         at point: CGPoint
     ) {
         guard canSendInput else { return }
-        let wire = wirePoint(point)
-        let sign = settings.naturalScrolling ? 1 : -1
-        engine.sendScrollEvent(AppleScrollEvent(
+        let replays = engine.serverCapabilities?.supportsServerCommand(
+            AppleServerCapabilities.preciseScrollCommand) == true
+        guard let event = Self.wheelEvent(
+            lines: lines, fixed: fixed, points: points,
+            natural: settings.naturalScrolling,
+            replayedAsAWheel: replays,
+            at: wirePoint(point)) else { return }
+        engine.sendScrollEvent(event)
+    }
+
+    /// The message one event of a mouse wheel is sent as, or nil when the
+    /// wheel did not turn.
+    ///
+    /// - Parameter replayedAsAWheel: Whether the server takes a Mac's scroll
+    ///   message and makes a wheel event of its own from it. One that does
+    ///   not is sent wheel clicks, a click for each line up or down and, as
+    ///   it always was, no more than eight for one event and none sideways:
+    ///   more than that has not been tried against such a server.
+    static func wheelEvent(
+        lines: (x: Int, y: Int),
+        fixed: (x: Int, y: Int),
+        points: (x: Int, y: Int),
+        natural: Bool,
+        replayedAsAWheel: Bool,
+        at wire: (x: UInt16, y: UInt16)
+    ) -> AppleScrollEvent? {
+        var lines = lines, fixed = fixed, points = points
+        if !replayedAsAWheel {
+            let clicks = max(-8, min(8, lines.y))
+            lines = (0, clicks)
+            fixed = (0, clicks << 16)
+            points = (0, clicks * 10)
+        }
+        guard lines != (0, 0) || fixed != (0, 0) || points != (0, 0) else { return nil }
+        let sign = natural ? 1 : -1
+        return AppleScrollEvent(
             deltaX: Int16(clamping: lines.x * sign),
             deltaY: Int16(clamping: lines.y * sign),
             fixedDeltaX: Int32(clamping: fixed.x * sign),
@@ -1127,7 +1161,7 @@ public final class RemoteSession: Identifiable {
             pointDeltaX: Int32(clamping: points.x * sign),
             pointDeltaY: Int32(clamping: points.y * sign),
             x: wire.x,
-            y: wire.y))
+            y: wire.y)
     }
 
     /// Marks the start or end of a trackpad gesture, which lets a Mac lock

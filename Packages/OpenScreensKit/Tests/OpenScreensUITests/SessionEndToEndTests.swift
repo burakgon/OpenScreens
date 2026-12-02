@@ -224,7 +224,9 @@ struct SessionEndToEndTests {
         #expect(pointer.contains(.pointer(x: 300, y: 199, buttons: 0x04)))
     }
 
-    @Test func aWheelReachesAServerAsOneClickPerLine() async throws {
+    /// A server that is not a Mac is sent a wheel click for every line and,
+    /// as it always was, no more than eight for one event.
+    @Test func aWheelReachesAServerThatIsNotAMacAsClicks() async throws {
         let (session, server, model) = try await makeSession()
         defer {
             model.sessions.close(session)
@@ -233,14 +235,112 @@ struct SessionEndToEndTests {
         session.start()
         #expect(await waitUntil { session.phase == .connected })
 
-        // A fast spin of twelve lines down: every line arrives.
+        // Three lines down: three clicks.
         session.scrollWheel(
-            lines: (0, -12), fixed: (0, -12 << 16), points: (0, -120),
+            lines: (0, -3), fixed: (0, -3 << 16), points: (0, -30),
             at: CGPoint(x: 50, y: 60))
+        // A fast spin of twenty-five lines up: eight.
+        session.scrollWheel(
+            lines: (0, 25), fixed: (0, 25 << 16), points: (0, 250),
+            at: CGPoint(x: 70, y: 80))
+        // And something after them, to know when all of it has arrived.
+        session.click(.left, at: CGPoint(x: 5, y: 5))
 
         #expect(await server.waitForEvents { events in
-            events.filter { $0 == .pointer(x: 50, y: 60, buttons: 0x10) }.count == 12
+            events.contains(.pointer(x: 5, y: 5, buttons: 0x01))
         })
+        let events = server.events
+        #expect(events.filter { $0 == .pointer(x: 50, y: 60, buttons: 0x10) }.count == 3)
+        #expect(events.filter { $0 == .pointer(x: 70, y: 80, buttons: 0x08) }.count == 8)
+    }
+
+    /// A button that is held stays down while the wheel turns. Each click of
+    /// the wheel used to be followed by a pointer event with no button in
+    /// it, which let go of whatever was being dragged.
+    @Test func aHeldButtonStaysDownWhileTheWheelTurns() async throws {
+        let (session, server, model) = try await makeSession()
+        defer {
+            model.sessions.close(session)
+            server.stop()
+        }
+        session.start()
+        #expect(await waitUntil { session.phase == .connected })
+
+        let place = CGPoint(x: 40, y: 30)
+        session.pointer(buttons: .left, at: place)
+        session.scrollWheel(
+            lines: (0, -2), fixed: (0, -2 << 16), points: (0, -20), at: place)
+        session.pointer(buttons: [], at: place)
+
+        #expect(await server.waitForEvents { events in
+            events.last == .pointer(x: 40, y: 30, buttons: 0x00)
+                && events.contains(.pointer(x: 40, y: 30, buttons: 0x11))
+        })
+        let pointer = server.events.filter {
+            if case .pointer = $0 { return true }
+            return false
+        }
+        #expect(pointer.filter { $0 == .pointer(x: 40, y: 30, buttons: 0x11) }.count == 2)
+        // Let go once, at the end, and never in between.
+        #expect(pointer.filter { $0 == .pointer(x: 40, y: 30, buttons: 0x00) }.count == 1)
+        #expect(!pointer.contains(.pointer(x: 40, y: 30, buttons: 0x10)))
+    }
+
+    /// A Mac is sent the wheel's own numbers, however fast it turned. The
+    /// eight clicks an event used to be cut down to were eight points there.
+    @Test func aMacIsSentTheWheelsOwnNumbers() throws {
+        let fast = try #require(RemoteSession.wheelEvent(
+            lines: (0, 25), fixed: (0, 25 << 16 | 0x8000), points: (0, 262),
+            natural: true, replayedAsAWheel: true, at: (10, 20)))
+        #expect(fast.deltaY == 25)
+        #expect(fast.fixedDeltaY == Int32(25 << 16 | 0x8000))
+        #expect(fast.pointDeltaY == 262)
+        #expect(fast.deltaX == 0 && fast.fixedDeltaX == 0 && fast.pointDeltaX == 0)
+        #expect(fast.x == 10 && fast.y == 20)
+        #expect(!fast.flags.contains(.continuous))
+
+        // A slow notch is one line and a single point, and stays so.
+        let slow = try #require(RemoteSession.wheelEvent(
+            lines: (0, -1), fixed: (0, -6554), points: (0, -1),
+            natural: true, replayedAsAWheel: true, at: (0, 0)))
+        #expect(slow.deltaY == -1 && slow.fixedDeltaY == -6554 && slow.pointDeltaY == -1)
+
+        // A wheel that tilts, or a second one, goes sideways.
+        let sideways = try #require(RemoteSession.wheelEvent(
+            lines: (3, 0), fixed: (3 << 16, 0), points: (31, 0),
+            natural: true, replayedAsAWheel: true, at: (0, 0)))
+        #expect(sideways.deltaX == 3 && sideways.pointDeltaX == 31 && sideways.deltaY == 0)
+
+        // With natural scrolling off every number changes its sign.
+        let turned = try #require(RemoteSession.wheelEvent(
+            lines: (3, 25), fixed: (3 << 16, 25 << 16), points: (31, 262),
+            natural: false, replayedAsAWheel: true, at: (0, 0)))
+        #expect(turned.deltaX == -3 && turned.deltaY == -25)
+        #expect(turned.fixedDeltaX == Int32(-(3 << 16)) && turned.fixedDeltaY == Int32(-(25 << 16)))
+        #expect(turned.pointDeltaX == -31 && turned.pointDeltaY == -262)
+    }
+
+    @Test func aServerThatIsNotAMacIsSentNoMoreThanEightClicksAndNoneSideways() throws {
+        let up = try #require(RemoteSession.wheelEvent(
+            lines: (0, 25), fixed: (0, 25 << 16), points: (0, 250),
+            natural: true, replayedAsAWheel: false, at: (1, 2)))
+        #expect(up.deltaY == 8 && up.deltaX == 0)
+        let down = try #require(RemoteSession.wheelEvent(
+            lines: (4, -40), fixed: (4 << 16, -40 << 16), points: (40, -400),
+            natural: true, replayedAsAWheel: false, at: (1, 2)))
+        #expect(down.deltaY == -8 && down.deltaX == 0 && down.pointDeltaX == 0)
+        // Sideways alone is nothing to such a server, as it always was.
+        #expect(RemoteSession.wheelEvent(
+            lines: (3, 0), fixed: (3 << 16, 0), points: (31, 0),
+            natural: true, replayedAsAWheel: false, at: (1, 2)) == nil)
+    }
+
+    @Test func aWheelThatDidNotTurnSendsNothing() {
+        for replayed in [true, false] {
+            #expect(RemoteSession.wheelEvent(
+                lines: (0, 0), fixed: (0, 0), points: (0, 0),
+                natural: true, replayedAsAWheel: replayed, at: (1, 2)) == nil)
+        }
     }
 
     @Test func viewportMapsViewPointsToRemotePixels() async throws {
