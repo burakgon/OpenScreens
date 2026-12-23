@@ -136,8 +136,13 @@ func asWrittenBeforeHDR(_ record: Data, modifiedAt: Date? = nil) throws -> Data 
     try asWritten(record, without: cameLater, modifiedAt: modifiedAt)
 }
 
-/// The keys of the settings that came after 1.7.1.
-private let cameLater = ["hdr", "rdpSound", "rdpMicrophone", "standInForCommand"]
+/// Rewrites a record as version 1.9.0 would, stripping the unsupported `proxy` field.
+func asWrittenBeforeProxies(_ record: Data, modifiedAt: Date? = nil) throws -> Data {
+    try asWritten(record, without: ["proxy"], modifiedAt: modifiedAt)
+}
+
+/// The keys of the computer and its settings that came after 1.7.1.
+private let cameLater = ["hdr", "rdpSound", "rdpMicrophone", "standInForCommand", "proxy"]
 
 private func asWritten(_ record: Data, without unknown: [String], modifiedAt: Date?) throws -> Data {
     var fields = try #require(try JSONSerialization.jsonObject(with: record) as? [String: Any])
@@ -145,6 +150,7 @@ private func asWritten(_ record: Data, without unknown: [String], modifiedAt: Da
         // A computer's own tags have always been there.
         for key in unknown { settings[key] = nil }
         fields["settings"] = settings
+        if unknown.contains("proxy") { fields["proxy"] = nil }
     } else {
         for key in unknown { fields[key] = nil }
     }

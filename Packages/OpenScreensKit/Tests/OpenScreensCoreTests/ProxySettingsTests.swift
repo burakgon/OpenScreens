@@ -28,13 +28,23 @@ import Testing
         #expect(decoded.computers.first?.proxy == proxy)
     }
 
-    @Test func aComputerWithoutAProxyIsWrittenAsItWasBefore() throws {
+    @Test func aComputerThatNeverHadAProxyIsWrittenAsItWasBefore() throws {
         var computer = LibraryFixtures.computer("Studio", modifiedAt: stamp)
+        let before = try LibraryDocument(computers: [computer]).encoded()
         #expect(try fields(computer)["proxy"] == nil)
-        computer.proxy = ProxySettings(kind: .http, host: "proxy.example")
-        #expect(try fields(computer)["proxy"] != nil)
+        // Re-assigning the default (off) proxy does not mark knownProxy as set.
         computer.proxy = ProxySettings()
-        #expect(try fields(computer)["proxy"] == nil)
+        #expect(try LibraryDocument(computers: [computer]).encoded() == before)
+        #expect(try LibraryDocument.decode(before).encoded() == before)
+    }
+
+    @Test func aProxyThatWasTakenAwayIsWrittenAsOff() throws {
+        var computer = LibraryFixtures.computer("Studio", modifiedAt: stamp)
+        computer.proxy = ProxySettings(kind: .http, host: "proxy.example")
+        computer.proxy = ProxySettings()
+        let proxy = try #require(try fields(computer)["proxy"] as? [String: Any])
+        #expect(proxy["kind"] as? String == "off")
+        #expect(!computer.proxy.isEnabled)
     }
 
     @Test func aRecordFromBeforeThereWereProxiesHasNone() throws {
@@ -97,28 +107,55 @@ import Testing
         }
     }
 
-    /// A version that knows no proxies hands a computer on without its
-    /// proxy, dated as it found it.
-    @Test func aCopyThatDoesNotKnowOfTheProxyDoesNotRemoveIt() {
-        let without = LibraryFixtures.computer("Studio", modifiedAt: stamp)
-        var with = without
+    /// Returns a copy of `computer` round-tripped as written by a version without proxy support.
+    private func olderCopy(_ computer: Computer, modifiedAt: Date? = nil) throws -> Computer {
+        try LibraryDocument.decoder().decode(Computer.self, from: asWrittenBeforeProxies(
+            LibraryDocument.encoder().encode(computer), modifiedAt: modifiedAt))
+    }
+
+    /// Older versions preserve `modifiedAt` on untouched records and update it on edits.
+    /// In both cases, merging must keep the existing proxy settings.
+    @Test(arguments: [0.0, 50.0])
+    func anOlderVersionDoesNotRemoveTheProxy(savedAfter delay: TimeInterval) throws {
+        var with = LibraryFixtures.computer("Studio", modifiedAt: stamp)
         with.proxy = ProxySettings(kind: .http, host: "proxy.example")
+        let without = try olderCopy(with, modifiedAt: stamp.addingTimeInterval(delay))
+        #expect(!without.proxy.isEnabled)
 
         let resolved = Computer.resolve(with, without)
         #expect(resolved.proxy == with.proxy)
-        #expect(resolved.modifiedAt > stamp)
+        #expect(resolved.modifiedAt > without.modifiedAt)
         #expect(Computer.resolve(without, with) == resolved)
         #expect(Computer.resolve(resolved, without) == resolved)
     }
 
-    @Test func aProxyThatWasTakenAwayStaysAway() {
-        var with = LibraryFixtures.computer("Studio", modifiedAt: stamp)
-        with.proxy = ProxySettings(kind: .http, host: "proxy.example")
-        var cleared = with
-        cleared.proxy = ProxySettings()
-        cleared.modifiedAt = stamp.addingTimeInterval(1)
-        #expect(Computer.resolve(with, cleared) == cleared)
-        #expect(Computer.resolve(cleared, with) == cleared)
+    @Test func aProxyThatWasTurnedOffStaysOff() throws {
+        var on = LibraryFixtures.computer("Studio", modifiedAt: stamp)
+        on.proxy = ProxySettings(kind: .http, host: "proxy.example")
+        var off = on
+        off.proxy = ProxySettings()
+        off.modifiedAt = stamp.addingTimeInterval(1)
+        let renamed = try olderCopy(off, modifiedAt: stamp.addingTimeInterval(2))
+
+        for merged in [Computer.resolve(on, off), Computer.resolve(off, on)] {
+            #expect(merged == off)
+            let again = Computer.resolve(merged, renamed)
+            #expect(!again.proxy.isEnabled)
+            // A stale copy arriving later must not restore the disabled proxy.
+            #expect(!Computer.resolve(again, on).proxy.isEnabled)
+        }
+    }
+
+    /// Replacing an existing computer with a newly constructed one that omits proxy settings
+    /// explicitly clears the proxy.
+    @Test @MainActor func aComputerReplacedByOneWithoutAProxyHasNone() {
+        let store = LibraryStore(fileURL: nil, backupsDirectory: nil)
+        let studio = store.add(Computer(
+            name: "Studio", host: "studio.local", proxy: ProxySettings(kind: .http, host: "proxy.example")))
+        let before = store.document
+        store.update(Computer(id: studio.id, name: "Studio", host: "studio.local"))
+        store.merge(before)
+        #expect(store.computer(studio.id)?.proxy == ProxySettings())
     }
 
     @Test func theProxyPasswordIsKeptApartAndForgottenWithTheComputer() throws {

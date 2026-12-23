@@ -233,7 +233,7 @@ public final class LibraryStore {
         }
         var copy = computer
         copy.sortIndex = Computer.clampedSortIndex(copy.sortIndex)
-        copy.settings.answerWhat(computers[index].settings)
+        copy.answerWhat(computers[index])
         guard computers[index] != copy else { return }
         copy.modifiedAt = Self.stamp(after: computers[index].modifiedAt)
         computers[index] = copy
@@ -494,14 +494,14 @@ public final class LibraryStore {
         for group in current.groups {
             latest[group.id.uuidString] = max(latest[group.id.uuidString] ?? .distantPast, group.modifiedAt)
         }
-        let settingsNow = Dictionary(
-            current.computers.map { ($0.id, $0.settings) }, uniquingKeysWith: { first, _ in first })
+        let computersNow = Dictionary(
+            current.computers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for index in incoming.computers.indices {
             let id = incoming.computers[index].id.uuidString
             incoming.computers[index].modifiedAt = Self.stamp(
                 after: max(latest[id] ?? .distantPast, incoming.computers[index].modifiedAt), now: now)
-            if let settings = settingsNow[incoming.computers[index].id] {
-                incoming.computers[index].settings.answerWhat(settings)
+            if let computer = computersNow[incoming.computers[index].id] {
+                incoming.computers[index].answerWhat(computer)
             }
         }
         for index in incoming.groups.indices {

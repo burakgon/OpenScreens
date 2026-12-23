@@ -1291,7 +1291,7 @@ struct CloudSyncEngineTests {
                 let computers = library.computers.sorted { $0.name < $1.name }
                 let groups = library.groups.sorted { $0.name < $1.name }
                 counter += 1
-                switch Int.random(in: 0..<21, using: &random) {
+                switch Int.random(in: 0..<22, using: &random) {
                 case 13:
                     if let moved = library.computers.indices.randomElement(using: &random) {
                         library.move(
@@ -1328,6 +1328,13 @@ struct CloudSyncEngineTests {
                             $0.settings.windowsMicrophone.toggle()
                         }
                     }
+                case 21:
+                    if let target = computers.randomElement(using: &random) {
+                        library.update(target.id) {
+                            $0.proxy = $0.proxy.isEnabled
+                                ? ProxySettings() : ProxySettings(kind: .http, host: "proxy.example")
+                        }
+                    }
                 case 18:
                     // A device on an older version hands on what it was
                     // given, or changes it, without what it does not know.
@@ -1337,7 +1344,8 @@ struct CloudSyncEngineTests {
                         return (key: key, name: try #require(fields?["name"] as? String))
                     }
                     if let item = named.sorted(by: { $0.name < $1.name }).randomElement(using: &random) {
-                        let write = random.chance(0.5) ? asWrittenBeforeGroupTags : asWrittenBeforeHDR
+                        let write = [asWrittenBeforeGroupTags, asWrittenBeforeHDR, asWrittenBeforeProxies]
+                            .randomElement(using: &random)!
                         try cloud.rewrite(item.key) {
                             try write($0, random.chance(0.5) ? .now : nil)
                         }
@@ -1941,6 +1949,29 @@ struct CloudSyncEngineTests {
             #expect(device.library.computer(studio.id)?.settings.usesNativeTouch == false)
             #expect(device.library.computer(studio.id)?.settings.prefersHDR == true)
         }
+    }
+
+    /// An older version saving a change must preserve proxy settings; otherwise the app
+    /// would connect directly.
+    @Test func aChangeMadeWithAnOlderVersionKeepsTheProxy() throws {
+        let cloud = SimulatedCloud()
+        let mac = cloud.addDevice()
+        let studio = mac.library.add(computer("Studio"))
+        let proxy = ProxySettings(kind: .socks5, host: "proxy.example", username: "me")
+        mac.library.update(studio.id) { $0.proxy = proxy }
+        cloud.settle()
+
+        tick()
+        var renamed = try #require(mac.library.computer(studio.id))
+        renamed.name = "Studio Two"
+        let record = try asWrittenBeforeProxies(
+            CloudCoding.makeEncoder().encode(renamed), modifiedAt: .now)
+        mac.store.deliver(record, forKey: key(studio))
+        mac.storeChangedExternally(keys: [key(studio)])
+
+        #expect(mac.library.computer(studio.id)?.name == "Studio Two")
+        #expect(mac.library.computer(studio.id)?.proxy == proxy)
+        #expect(try mac.store.computer(studio.id)?.proxy == proxy)
     }
 
     /// An older version that is still in use writes what it changes without
