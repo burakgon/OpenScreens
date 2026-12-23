@@ -629,6 +629,7 @@ the SSH server.
 - The proxy is not used for Wake-on-LAN, Nearby discovery, the Tailscale list,
   update checks, or Quick Connect to unsaved addresses.
 - HTTPS proxies and PAC files are not supported.
+- HTTP proxies that require authentication must support Basic authentication.
 - Restoring a backup created before the proxy was configured disables the
   proxy. Verify the computer's proxy settings before reconnecting.
 
