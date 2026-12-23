@@ -96,6 +96,10 @@ public final class RemoteSession: Identifiable {
     @ObservationIgnored private var librarySettings: ConnectionSettings
     /// The settings the engine's configuration was made from.
     @ObservationIgnored private var configuredSettings: ConnectionSettings
+    /// The proxy settings last configured on the engine and the active proxy
+    /// handle shared with its transport provider (including automatic
+    /// reconnections).
+    @ObservationIgnored private var configuredProxy: (settings: ProxySettings, inUse: ProxyInUse?)?
 
     /// The engine session. Canvases read its layers and frames directly.
     public let engine: VNCSession
@@ -356,6 +360,10 @@ public final class RemoteSession: Identifiable {
             // The engine still shows how the last attempt ended while the
             // next one is getting under way.
             if isStarting { return .connecting }
+            if failureMessage == nil, let error = engine.lastProxyError {
+                // A reconnection that did not get past the proxy.
+                return .failed(proxyMessage(error))
+            }
             if failureMessage == nil,
                engine.lastError == .authenticationFailed(VNCProtocolError.consoleShareDeclinedReason) {
                 // A reconnection asks whoever is at the console again.
@@ -434,6 +442,10 @@ public final class RemoteSession: Identifiable {
         if computer.ssh.isEnabled, requestedQuality == .highPerformance {
             // Its picture travels over UDP, which a tunnel does not carry.
             return String(localized: "High Performance is not available through an SSH tunnel.")
+        }
+        if computer.proxy.isEnabled, requestedQuality == .highPerformance {
+            // Nor does a proxy.
+            return String(localized: "High Performance is not available through a proxy.")
         }
         return engine.highPerformanceFallbackReason
     }
@@ -764,13 +776,24 @@ public final class RemoteSession: Identifiable {
         didRunConnectActions = false
         pendingCredentials = (username, password, remember)
 
+        let proxy: ProxyInUse?
+        do {
+            proxy = try computer.connectionProxy(credentials: credentials).map(ProxyInUse.init)
+        } catch {
+            // Never fall back to a direct connection. The engine still holds
+            // its previous transport provider, so leaving `pendingCredentials`
+            // set prevents ``retry()`` from reusing it.
+            failureMessage = error.localizedDescription
+            return
+        }
+
         var configuration = sessionConfiguration()
         let tunnelFailure = TunnelFailure()
         if computer.ssh.isEnabled {
             switch tunnelIdentity(screenSharingUsername: username, screenSharingPassword: password) {
             case .ready(let user, let credential):
                 configuration.transportProvider = tunnelProvider(
-                    username: user, credential: credential, failure: tunnelFailure)
+                    username: user, credential: credential, proxy: proxy, failure: tunnelFailure)
             case .needsSignIn(let user, let message):
                 credentialPrompt = CredentialPrompt(
                     purpose: .secureTunnel, message: message,
@@ -783,10 +806,16 @@ public final class RemoteSession: Identifiable {
                 failureMessage = String(localized: "The SSH key chosen for this computer could not be read from the keychain. \(reason)")
                 return
             }
+        } else if let proxy {
+            // The engine initiates the connection on the returned transport.
+            configuration.transportProvider = { host, port in
+                TCPConnection(host: host, port: port, proxy: proxy.value)
+            }
         }
 
         isStarting = true
         engine.configuration = configuration
+        configuredProxy = (computer.proxy, proxy)
         configuredSettings = computer.settings
         requestDisplaySize()
         let request = VNCCredentials(
@@ -811,7 +840,9 @@ public final class RemoteSession: Identifiable {
                 if self.engine.connectionState == .disconnecting {
                     try await Task.sleep(for: .milliseconds(150))
                 }
-                self.route = TailscaleAddress.contains(request.host) ? .tailscale : .direct
+                // When a proxy is configured, the local device connects to the
+                // proxy host rather than the remote computer.
+                self.route = TailscaleAddress.contains(proxy?.value.host ?? request.host) ? .tailscale : .direct
                 try await self.engine.connect(credentials: request)
             } catch is CancellationError {
                 return
@@ -853,6 +884,7 @@ public final class RemoteSession: Identifiable {
                     // the user's language. What it kept of the error says so
                     // in any.
                     self.failureMessage = self.identityFailure
+                        ?? self.engine.lastProxyError.map(self.proxyMessage)
                         ?? Self.describe(error, timedOut: self.engine.lastError == .timeout)
                 }
             }
@@ -872,6 +904,25 @@ public final class RemoteSession: Identifiable {
     }
 
     public private(set) var route: Route = .direct
+
+    /// Formats a user-facing message for a proxy error. When SSH tunneling is
+    /// enabled, the proxy was connecting to the SSH server rather than the
+    /// remote computer.
+    private func proxyMessage(_ error: ConnectionProxyError) -> String {
+        error.message(connectingTo: computer.ssh.isEnabled ? .sshServer : .computer)
+    }
+
+    /// Returns whether the engine's current transport matches the computer's
+    /// proxy settings, refreshing the active proxy handle with any updated
+    /// proxy credentials.
+    private func engineHasCurrentProxy() -> Bool {
+        guard let configuredProxy, configuredProxy.settings == computer.proxy else { return false }
+        guard computer.proxy.isEnabled else { return true }
+        guard let inUse = configuredProxy.inUse,
+              let proxy = try? computer.connectionProxy(credentials: credentials) else { return false }
+        inUse.value = proxy
+        return true
+    }
 
     // MARK: - Secure tunnel
 
@@ -927,9 +978,9 @@ public final class RemoteSession: Identifiable {
     }
 
     private func tunnelProvider(
-        username: String, credential: SSHCredential, failure: TunnelFailure
+        username: String, credential: SSHCredential, proxy: ProxyInUse?, failure: TunnelFailure
     ) -> VNCTransportProvider {
-        let factory = SSHTunnelFactory(
+        let tunnels = SSHTunnelFactory(
             sshHost: computer.ssh.host.trimmingCharacters(in: .whitespaces),
             sshPort: computer.ssh.port,
             username: username,
@@ -940,11 +991,16 @@ public final class RemoteSession: Identifiable {
             })
         return { host, port in
             do {
+                var factory = tunnels
+                factory.proxy = proxy?.value
                 return try await factory.makeConnection(toHost: host, port: port)
             } catch {
                 // The engine reports any transport failure the same way;
                 // keep the SSH error so the session can respond to it.
                 failure.record(error)
+                // Unwrap proxy errors so the engine recognizes them directly
+                // and does not retry after rejected proxy credentials.
+                if case SSHError.proxyFailed(let proxyError) = error { throw proxyError }
                 throw error
             }
         }
@@ -972,10 +1028,10 @@ public final class RemoteSession: Identifiable {
             guard let self else { return nil }
             return await self.chooseSession(request)
         }
-        // A computer known by a certificate or key has to go on presenting
-        // one. If what answers in its place offers a sign-in without, the
-        // password stays here. Inside an SSH tunnel it is the SSH server's
-        // key that says who is at the other end.
+        // A computer known by a certificate or key must keep presenting one so
+        // credentials are not sent to an unauthenticated imposter. Inside an
+        // SSH tunnel, the SSH host key verifies the endpoint. A proxy does not
+        // authenticate the remote computer and could itself impersonate it.
         configuration.requiresServerIdentity = !computer.ssh.isEnabled && isKnownByItsIdentity
         // What the way the device is held asks for, which the computer's
         // settings alone do not know.
@@ -1239,7 +1295,7 @@ public final class RemoteSession: Identifiable {
         // A session that was connected is taken up again by the engine, which
         // still has what the user signed in with.
         if case .failed = engine.connectionState, pendingCredentials == nil, quickCredentials == nil,
-           isReachedAsBefore, !signInWasRefused {
+           isReachedAsBefore, !signInWasRefused, engineHasCurrentProxy() {
             if computer.settings != configuredSettings {
                 configureForReconnecting()
             }
@@ -1305,7 +1361,8 @@ public final class RemoteSession: Identifiable {
 
     private func configurationForReconnecting() -> VNCConfiguration {
         var configuration = sessionConfiguration()
-        // The tunnel, if there is one, carries the new connection too.
+        // The tunnel or the proxy, if there is one, carries the new
+        // connection too.
         configuration.transportProvider = engine.configuration.transportProvider
         return configuration
     }
@@ -2726,6 +2783,22 @@ struct FractionAccumulator {
     }
 }
 
+
+/// Thread-safe holder for the active proxy configuration, read by the engine's
+/// transport provider off the main actor for each connection attempt.
+private nonisolated final class ProxyInUse: @unchecked Sendable {
+    private let lock = NSLock()
+    private var proxy: ConnectionProxy
+
+    init(_ proxy: ConnectionProxy) {
+        self.proxy = proxy
+    }
+
+    var value: ConnectionProxy {
+        get { lock.withLock { proxy } }
+        set { lock.withLock { proxy = newValue } }
+    }
+}
 
 /// Carries the error behind a failed tunnel out of the engine's transport
 /// provider, which runs off the main actor.
