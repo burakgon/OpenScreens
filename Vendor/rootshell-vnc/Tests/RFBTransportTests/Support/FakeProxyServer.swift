@@ -4,13 +4,15 @@ import Foundation
 /// A small proxy on 127.0.0.1 that speaks HTTP `CONNECT` and SOCKS5, notes
 /// what it is asked for, and stands in for the computer behind it itself.
 ///
-/// Tests have to connect to a name, such as `computer.invalid`: the system
-/// goes past a proxy to `localhost` and to 127.0.0.1.
+/// Tests should target a non-loopback hostname such as `computer.invalid`,
+/// because `localhost` and `127.0.0.1` bypass the proxy.
 final class FakeProxyServer: @unchecked Sendable {
     enum Behaviour {
         /// Connects, and then sends these bytes and, where it `echoes`,
         /// whatever is sent to it.
         case connect(greeting: Data, echoes: Bool = true)
+        /// Sends these raw bytes as soon as the client sends anything, then stays silent.
+        case say(Data)
         /// Turns the connection down, with this status or SOCKS reply.
         case refuse(httpStatus: Int = 502, socksReply: UInt8 = 5)
         /// Hangs up once it was asked.
@@ -27,6 +29,8 @@ final class FakeProxyServer: @unchecked Sendable {
     let port: UInt16
     private let behaviour: Behaviour
     private let signIn: SignIn?
+    private let pieceLength: Int?
+    private let boundAddress: Data
     private let lock = NSLock()
     private var listener: Int32
     private var clients: Set<Int32> = []
@@ -34,10 +38,20 @@ final class FakeProxyServer: @unchecked Sendable {
     private var recordedSignIns: [SignIn] = []
     private var recordedConnections = 0
 
-    /// - Parameter signIn: What has to be signed in with, if anything.
-    init(_ behaviour: Behaviour, signIn: SignIn? = nil) throws {
+    /// - Parameters:
+    ///   - signIn: Credentials required by the proxy, if any.
+    ///   - pieceLength: If set, splits each outgoing write into two chunks (the
+    ///     first of this length) separated by a short delay.
+    ///   - boundAddress: The ATYP byte followed by the BND.ADDR bytes to include
+    ///     in the SOCKS5 reply.
+    init(
+        _ behaviour: Behaviour, signIn: SignIn? = nil, pieceLength: Int? = nil,
+        boundAddress: Data = Data([1, 0, 0, 0, 0])
+    ) throws {
         self.behaviour = behaviour
         self.signIn = signIn
+        self.pieceLength = pieceLength
+        self.boundAddress = boundAddress
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -94,6 +108,8 @@ final class FakeProxyServer: @unchecked Sendable {
         var on: Int32 = 1
         _ = setsockopt(
             client, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        _ = setsockopt(
+            client, IPPROTO_TCP, TCP_NODELAY, &on, socklen_t(MemoryLayout<Int32>.size))
         return lock.withLock {
             guard listener >= 0 else { return false }
             recordedConnections += 1
@@ -115,9 +131,13 @@ final class FakeProxyServer: @unchecked Sendable {
             return
         }
         guard let first = read(1, from: client) else { return }
+        if case .say(let words) = behaviour {
+            send(words, to: client)
+            while read(1, from: client) != nil {}
+            return
+        }
         let isConnected = first[0] == 5 ? serveSOCKS(client) : serveHTTP(client, first: first)
-        guard isConnected, case .connect(let greeting, let echoes) = behaviour else { return }
-        send(greeting, to: client)
+        guard isConnected, case .connect(_, let echoes) = behaviour else { return }
         while let byte = read(1, from: client) {
             if echoes { send(byte, to: client) }
         }
@@ -150,12 +170,12 @@ final class FakeProxyServer: @unchecked Sendable {
                 }
             }
             switch behaviour {
-            case .connect:
-                send(Data("HTTP/1.1 200 Connection established\r\n\r\n".utf8), to: client)
+            case .connect(let greeting, _):
+                send(Data("HTTP/1.1 200 Connection established\r\n\r\n".utf8) + greeting, to: client)
                 return true
             case .refuse(let status, _):
                 reply(status, to: client)
-            case .hangUp, .staySilent:
+            case .hangUp, .staySilent, .say:
                 return false
             }
         }
@@ -201,16 +221,15 @@ final class FakeProxyServer: @unchecked Sendable {
         guard let host, let port = read(2, from: client) else { return false }
         note(target: "\(host):\(Int(port[0]) << 8 | Int(port[1]))")
         let code: UInt8
+        var said = Data()
         switch behaviour {
-        case .connect: code = 0
+        case .connect(let greeting, _): (code, said) = (0, greeting)
         case .refuse(_, let reply): code = reply
-        case .hangUp, .staySilent: return false
+        case .hangUp, .staySilent, .say: return false
         }
-        send(Data([5, code, 0, 1, 0, 0, 0, 0, 0, 0]), to: client)
-        // Delay the server greeting slightly to work around a Network.framework
-        // bug that drops initial server bytes arriving in the same read as the
-        // SOCKS5 reply.
-        usleep(20_000)
+        // Send the SOCKS5 reply and the target's initial greeting in a single write
+        // to exercise the coalesced-read case.
+        send(Data([5, code, 0]) + boundAddress + Data([0, 0]) + said, to: client)
         return code == 0
     }
 
@@ -232,6 +251,10 @@ final class FakeProxyServer: @unchecked Sendable {
     }
 
     private func send(_ data: Data, to client: Int32) {
-        _ = data.withUnsafeBytes { Darwin.send(client, $0.baseAddress, $0.count, 0) }
+        let first = data.prefix(pieceLength ?? data.count)
+        for part in [first, data.dropFirst(first.count)] where !part.isEmpty {
+            _ = part.withUnsafeBytes { Darwin.send(client, $0.baseAddress, $0.count, 0) }
+            if part.count < data.count { usleep(3000) }
+        }
     }
 }
