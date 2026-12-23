@@ -437,6 +437,8 @@ to the same Macs. What OpenScreens adds:
 - **SSH tunnels** carry the whole connection inside SSH, with a password or a
   key. A server's key is shown before it is trusted, and a changed key stops
   the connection.
+- **Per-computer proxies** (HTTP CONNECT or SOCKS5) for networks that require
+  outbound connections to go through a proxy: see [Through a proxy](#through-a-proxy).
 - **Wake-on-LAN** wakes a sleeping computer first (from the Mac app).
 - `vnc://` links, a menu bar item on the Mac, actions for Shortcuts, and an
   optional localhost-only MCP server for listing, searching, editing
@@ -600,6 +602,35 @@ reach a computer from elsewhere:
   the computer's settings switch on **Connect Through SSH**. Nothing but SSH
   has to be reachable. High Performance mode sends its picture over UDP, which
   a tunnel does not carry, so a tunnelled session runs in Standard.
+
+### Through a proxy
+
+On Mac, iPhone, and iPad, you can reach a computer through an HTTP CONNECT
+or SOCKS5 proxy. In the computer's settings, under **Proxy**, choose the proxy
+type and enter its address. The port defaults to 8080 for HTTP CONNECT and
+1080 for SOCKS5. A username and password are optional; the password is stored
+in your Keychain.
+
+The proxy carries VNC, Remote Desktop, SSH tunnels, and the Files window. It
+must allow connections to the target port (typically 5900 for VNC, 3389 for
+Remote Desktop, and 22 for SSH). When **Connect Through SSH** is enabled, the
+app connects to the SSH server through the proxy and reaches the computer from
+the SSH server.
+
+- **A proxy does not encrypt traffic**, and proxy credentials are sent
+  unencrypted. Enable **Connect Through SSH** as well to protect the session.
+- The proxy resolves the computer's hostname, so use a hostname or address
+  reachable from the proxy. Local loopback addresses, such as `localhost`,
+  bypass the proxy and connect directly.
+- If the proxy fails, the connection fails; it never falls back to a direct
+  connection.
+- High Performance mode is unavailable over a proxy; sessions use Standard
+  mode instead.
+- The proxy is not used for Wake-on-LAN, Nearby discovery, the Tailscale list,
+  update checks, or Quick Connect to unsaved addresses.
+- HTTPS proxies and PAC files are not supported.
+- Restoring a backup created before the proxy was configured disables the
+  proxy. Verify the computer's proxy settings before reconnecting.
 
 ## How a session is protected
 
