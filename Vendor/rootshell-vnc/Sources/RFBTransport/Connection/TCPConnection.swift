@@ -466,7 +466,7 @@ public actor TCPConnection: RFBConnection {
     /// Returns `nil` when using a proxy, because Network.framework reports the
     /// proxy's address rather than the target host's address.
     public func remoteEndpointHost() async -> String? {
-        guard proxy == nil || ConnectionProxy.isThisDevice(host) else { return nil }
+        guard proxy == nil else { return nil }
         guard let channel,
               let path = try? await channel
                 .getOption(NIOTSChannelOptions.currentPath)

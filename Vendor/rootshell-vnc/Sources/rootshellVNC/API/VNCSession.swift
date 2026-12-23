@@ -4854,8 +4854,8 @@ public final class VNCSession {
                         await transport.disconnect()
                     }
                     self.lastProxyError = error as? ConnectionProxyError
-                    if self.lastProxyError == .signInFailed {
-                        // Stop automatic reconnection on proxy auth failure, just like an invalid server password.
+                    if self.lastProxyError == .signInFailed || self.lastProxyError == .certificateNotTrusted {
+                        // Stop automatic reconnection on proxy auth or certificate failures, just like an invalid server password.
                         self.automaticRecoveryDeclined = true
                         self.connectionState = .failed(error.localizedDescription)
                         self.cleanupTransport(clearCredentials: false)

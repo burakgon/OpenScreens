@@ -13,6 +13,8 @@ final class FakeProxyServer: @unchecked Sendable {
         case connect(greeting: Data, echoes: Bool = true)
         /// Sends these raw bytes immediately after receiving a request or greeting, then stalls.
         case say(Data)
+        /// Sends these raw bytes (if non-empty) and closes the connection immediately.
+        case sayAndHangUp(Data)
         /// Turns the connection down, with this status or SOCKS reply.
         case refuse(httpStatus: Int = 502, socksReply: UInt8 = 5)
         /// Hangs up once it was asked.
@@ -34,6 +36,7 @@ final class FakeProxyServer: @unchecked Sendable {
     private let httpAnswer: String
     private let lock = NSLock()
     private var listener: Int32
+    private var fronts: [TLSFront] = []
     private var clients: Set<Int32> = []
     private var recordedTargets: [String] = []
     private var recordedSignIns: [SignIn] = []
@@ -102,13 +105,27 @@ final class FakeProxyServer: @unchecked Sendable {
     var signIns: [SignIn] { lock.withLock { recordedSignIns } }
     var connections: Int { lock.withLock { recordedConnections } }
 
+    /// Returns a local port that terminates TLS and forwards to ``port``.
+    func tlsPort(certificate: TLSFront.Certificate = .valid) throws -> UInt16 {
+        try lock.withLock {
+            // If already closed, return the dead port so connections fail as expected.
+            guard listener >= 0 else { return port }
+            let front = try TLSFront(toPort: port, certificate: certificate)
+            fronts.append(front)
+            return front.port
+        }
+    }
+
     func close() {
-        lock.withLock {
+        let fronts = lock.withLock {
             // Shutting down unblocks reader threads, which close their own sockets.
             for client in clients { _ = shutdown(client, SHUT_RDWR) }
             if listener >= 0 { Darwin.close(listener) }
             listener = -1
+            defer { self.fronts = [] }
+            return self.fronts
         }
+        fronts.forEach { $0.close() }
     }
 
     private func keep(_ client: Int32) -> Bool {
@@ -143,6 +160,7 @@ final class FakeProxyServer: @unchecked Sendable {
             while read(1, from: client) != nil {}
             return
         }
+        if case .sayAndHangUp(let words) = behaviour { return send(words, to: client) }
         let isConnected = first[0] == 5 ? serveSOCKS(client) : serveHTTP(client, first: first)
         guard isConnected, case .connect(_, let echoes) = behaviour else { return }
         while let byte = read(1, from: client) {
@@ -184,7 +202,7 @@ final class FakeProxyServer: @unchecked Sendable {
                 return true
             case .refuse(let status, _):
                 reply(status, to: client)
-            case .hangUp, .staySilent, .say:
+            case .hangUp, .staySilent, .say, .sayAndHangUp:
                 return false
             }
         }
@@ -234,7 +252,7 @@ final class FakeProxyServer: @unchecked Sendable {
         switch behaviour {
         case .connect(let greeting, _): (code, said) = (0, greeting)
         case .refuse(_, let reply): code = reply
-        case .hangUp, .staySilent, .say: return false
+        case .hangUp, .staySilent, .say, .sayAndHangUp: return false
         }
         // Send the SOCKS5 reply and the target's initial greeting in a single write
         // to exercise the coalesced-read case.

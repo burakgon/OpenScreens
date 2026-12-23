@@ -228,6 +228,14 @@ final class SessionEndingTests: XCTestCase {
     }
 
     func testAProxyThatStopsTakingTheSignInIsNotAskedAgain() async throws {
+        try await assertNotAskedAgain(after: .signInFailed)
+    }
+
+    func testAProxyWhoseCertificateIsNoLongerTrustedIsNotAskedAgain() async throws {
+        try await assertNotAskedAgain(after: .certificateNotTrusted)
+    }
+
+    private func assertNotAskedAgain(after failure: ConnectionProxyError) async throws {
         let server = ScriptedServer()
         let dialled = Dialled([server])
         let session = VNCSession(configuration: VNCConfiguration(
@@ -236,14 +244,14 @@ final class SessionEndingTests: XCTestCase {
                 maximumAttempts: 3, initialDelay: 0.01, maximumDelay: 0.01),
             transportProvider: { _, _ in
                 let next = dialled.next()
-                guard next === server else { throw ConnectionProxyError.signInFailed }
+                guard next === server else { throw failure }
                 return next
             }))
         try await session.connect(credentials: credentials)
         await assertEventually { session.connectionState.isConnected }
 
         await server.close()
-        await assertEventually { session.lastProxyError == .signInFailed }
+        await assertEventually { session.lastProxyError == failure }
         await assertEventually {
             if case .failed = session.connectionState { true } else { false }
         }

@@ -2,20 +2,22 @@ import Foundation
 import Network
 import NIOCore
 import NIOTransportServices
+import Security
 
 /// Proxy configuration for a connection, overriding the system proxy settings.
 ///
-/// The name of the computer goes to the proxy and is looked up there. If the proxy fails, so does the connection: it is never made
-/// directly instead.
-///
-/// `localhost`, subdomains of `.localhost`, and loopback IP addresses always
-/// bypass the proxy and connect directly, since they refer to this device
-/// rather than the proxy's host.
+/// Every target host, including loopback addresses such as `localhost` and
+/// `127.0.0.1`, is sent to the proxy and resolved there. If the proxy fails,
+/// so does the connection: it is never made directly instead.
 public struct ConnectionProxy: Sendable, Equatable {
     public enum Kind: String, Sendable, Equatable, CaseIterable {
         /// An HTTP CONNECT proxy. Only HTTP Basic authentication is supported;
         /// proxies requiring Digest or NTLM fail with ``ConnectionProxyError/signInFailed``.
         case httpConnect
+        /// An HTTP CONNECT proxy reached over TLS. The proxy's certificate must
+        /// match ``host`` and be trusted by the system (including user-trusted
+        /// CAs). TLS terminates at the proxy and does not encrypt traffic beyond it.
+        case httpsConnect
         /// A SOCKS proxy, version 5.
         case socks5
     }
@@ -26,6 +28,9 @@ public struct ConnectionProxy: Sendable, Equatable {
     /// Proxy authentication username. Authentication is enabled when non-empty.
     public var username: String?
     public var password: String?
+    /// DER certificates to trust instead of the system's when connecting to an
+    /// ``Kind/httpsConnect`` proxy. Only for tests.
+    var testAnchors: [Data] = []
 
     public init(
         kind: Kind,
@@ -41,8 +46,7 @@ public struct ConnectionProxy: Sendable, Equatable {
         self.password = password
     }
 
-    /// Connects to `host` through this proxy, or directly if `host` refers to
-    /// this device.
+    /// Connects to `host` through this proxy.
     ///
     /// Handlers added by `channelInitializer` do not need to be proxy-aware:
     /// they receive `channelActive` only after the proxy has connected to the
@@ -55,9 +59,7 @@ public struct ConnectionProxy: Sendable, Equatable {
     ///     `channelInitializer`, and `configureNWParameters` are overridden.
     ///   - timeout: Total timeout covering both dialing and the proxy handshake.
     /// - Returns: The result of `channelInitializer` once the connection is ready.
-    /// - Throws: ``ConnectionProxyError`` for proxied connections, or the
-    ///   underlying error for direct connections (failing immediately with
-    ///   `NWError.posix(.ECONNREFUSED)` on refusal).
+    /// - Throws: ``ConnectionProxyError`` if dialing or the proxy handshake fails.
     public func connect<Output: Sendable>(
         _ bootstrap: NIOTSConnectionBootstrap,
         toHost host: String,
@@ -67,19 +69,14 @@ public struct ConnectionProxy: Sendable, Equatable {
         channelInitializer: @escaping @Sendable (any Channel) -> EventLoopFuture<Output>
     ) async throws -> Output {
         let host = Self.unbracketed(host)
-        let isDirect = Self.isThisDevice(host)
+        let usesTLS = kind == .httpsConnect
+        let bootstrap = usesTLS ? bootstrap.tlsOptions(tlsOptions()) : bootstrap
         let refusal = ConnectionRefusalHandler { error in
-            isDirect
-                ? error == .posix(.ECONNREFUSED)
-                : ConnectionProxyError(waiting: error) != nil
+            ConnectionProxyError(waiting: error) != nil || (usesTLS && Self.endsTLS(error))
         }
-        let handshake = isDirect
-            ? nil
-            : ProxyHandshakeHandler(
-                try handshake(toHost: host, port: port), deadline: .now() + timeout)
-        let endpoint = isDirect
-            ? Self.endpoint(host: host, port: port)
-            : Self.endpoint(host: self.host, port: self.port)
+        let handshake = ProxyHandshakeHandler(
+            try handshake(toHost: host, port: port), deadline: .now() + timeout)
+        let endpoint = Self.endpoint(host: self.host, port: self.port)
 
         do {
             let output = try await bootstrap
@@ -88,41 +85,45 @@ public struct ConnectionProxy: Sendable, Equatable {
                     configureParameters(parameters)
                     // This is the proxy to go through, not another one the
                     // system is set to use on the way to it.
-                    if !isDirect { parameters.preferNoProxies = true }
+                    parameters.preferNoProxies = true
                 }
                 .connect(endpoint: endpoint) { channel in
                     channel.eventLoop.makeCompletedFuture {
                         try channel.pipeline.syncOperations.addHandler(refusal)
-                        if let handshake {
-                            try channel.pipeline.syncOperations.addHandler(handshake)
-                        }
+                        try channel.pipeline.syncOperations.addHandler(handshake)
                     }.flatMap {
                         channelInitializer(channel)
                     }
                 }
-            try await handshake?.waitUntilDone()
+            try await handshake.waitUntilDone()
             return output
         } catch let error as ConnectionProxyError {
             throw error
         } catch {
-            if isDirect { throw refusal.wasRefused ? NWError.posix(.ECONNREFUSED) : error }
             throw ConnectionProxyError(error, waiting: refusal.lastError)
         }
     }
 
-    /// Returns `true` if `host` refers to this device and should bypass the proxy.
-    static func isThisDevice(_ host: String) -> Bool {
-        let host = unbracketed(host)
-        switch NWEndpoint.Host(host) {
-        case .ipv4(let address):
-            return address.rawValue.first == 127
-        case .ipv6(let address):
-            return address.isLoopback || address.asIPv4?.rawValue.first == 127
-        default:
-            var name = host.lowercased()
-            if name.hasSuffix(".") { name.removeLast() }
-            return name == "localhost" || name.hasSuffix(".localhost")
-        }
+    /// Returns TLS options for the proxy connection. By default, the system
+    /// validates the certificate against the proxy host.
+    private func tlsOptions() -> NWProtocolTLS.Options {
+        let options = NWProtocolTLS.Options()
+        guard !testAnchors.isEmpty else { return options }
+        let anchors = testAnchors
+        sec_protocol_options_set_verify_block(options.securityProtocolOptions, { _, trust, complete in
+            let trust = sec_trust_copy_ref(trust).takeRetainedValue()
+            let certificates = anchors.compactMap { SecCertificateCreateWithData(nil, $0 as CFData) }
+            SecTrustSetAnchorCertificates(trust, certificates as CFArray)
+            complete(SecTrustEvaluateWithError(trust, nil))
+        }, .global(qos: .userInitiated))
+        return options
+    }
+
+    /// Returns `true` if a waiting-state error indicates the peer closed the
+    /// connection during the TLS handshake (e.g., a plain HTTP proxy). Without
+    /// this, Network.framework would stay in `.waiting` until the network changes.
+    private static func endsTLS(_ error: NWError) -> Bool {
+        error == .posix(.EPIPE) || error == .posix(.ECONNRESET)
     }
 
     /// Builds the proxy handshake for `host` and `port`.
@@ -131,7 +132,7 @@ public struct ConnectionProxy: Sendable, Equatable {
     private func handshake(toHost host: String, port: UInt16) throws -> any ProxyHandshake {
         let host = try Self.requestHost(for: host)
         switch kind {
-        case .httpConnect:
+        case .httpConnect, .httpsConnect:
             // HTTP Basic auth separates username and password with the first colon.
             guard username?.contains(":") != true else {
                 throw ConnectionProxyError.invalidRequest
@@ -193,6 +194,7 @@ extension ConnectionProxy: CustomStringConvertible, CustomDebugStringConvertible
     public var description: String {
         let name = switch kind {
         case .httpConnect: "HTTP"
+        case .httpsConnect: "HTTPS"
         case .socks5: "SOCKS5"
         }
         let signsIn = username?.isEmpty == false
@@ -210,6 +212,10 @@ extension ConnectionProxy: CustomStringConvertible, CustomDebugStringConvertible
 public enum ConnectionProxyError: Error, Sendable, Equatable {
     /// The proxy itself refused the connection, or its name does not exist.
     case proxyUnreachable
+    /// The ``ConnectionProxy/Kind/httpsConnect`` proxy's certificate is
+    /// untrusted, expired, or does not match ``ConnectionProxy/host``. No
+    /// request or credentials were sent.
+    case certificateNotTrusted
     /// The proxy wants a sign-in, or did not take the one it was given.
     case signInFailed
     /// The proxy answered that it would not or could not connect to the
@@ -269,6 +275,15 @@ public enum ConnectionProxyError: Error, Sendable, Equatable {
             self = .proxyUnreachable
         case .posix(.ETIMEDOUT):
             self = .timedOut
+        case .tls(let status):
+            // Network.framework reports most of these as `errSSLBadCert`.
+            switch status {
+            case errSSLBadCert, errSSLXCertChainInvalid, errSSLUnknownRootCert, errSSLNoRootCert,
+                 errSSLCertExpired, errSSLCertNotYetValid, errSSLHostNameMismatch:
+                self = .certificateNotTrusted
+            default:
+                self = .failed
+            }
         default:
             return nil
         }
@@ -280,7 +295,7 @@ public enum ConnectionProxyError: Error, Sendable, Equatable {
     public var isWorthRetrying: Bool {
         switch self {
         case .proxyUnreachable, .timedOut: true
-        case .signInFailed, .computerUnreachable, .invalidRequest, .failed: false
+        case .certificateNotTrusted, .signInFailed, .computerUnreachable, .invalidRequest, .failed: false
         }
     }
 }
@@ -289,6 +304,7 @@ extension ConnectionProxyError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .proxyUnreachable: "The proxy could not be reached."
+        case .certificateNotTrusted: "The proxy's certificate is not trusted, or does not match its address."
         case .signInFailed: "The proxy did not accept the sign-in, or needs one."
         case .computerUnreachable: "The proxy could not connect to the computer."
         case .timedOut: "The connection through the proxy timed out."

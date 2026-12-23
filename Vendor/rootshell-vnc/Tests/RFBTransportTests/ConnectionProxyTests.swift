@@ -1,5 +1,6 @@
 import Network
 import NIOCore
+import NIOTLS
 import NIOTransportServices
 import XCTest
 @testable import RFBTransport
@@ -8,6 +9,27 @@ import RFBProtocol
 final class ConnectionProxyTests: XCTestCase {
     private let kinds = ConnectionProxy.Kind.allCases
     private let signIn = FakeProxyServer.SignIn(username: "someone", password: "s3cret:word")
+
+    /// Builds a `ConnectionProxy` for `server`, wrapping it in TLS for `.httpsConnect`.
+    private func makeProxy(
+        _ server: FakeProxyServer, kind: ConnectionProxy.Kind,
+        signIn: FakeProxyServer.SignIn? = nil,
+        certificate: TLSFront.Certificate = .valid, isTrusted: Bool = true
+    ) -> ConnectionProxy {
+        var port = server.port
+        if kind == .httpsConnect {
+            do {
+                port = try server.tlsPort(certificate: certificate)
+            } catch {
+                XCTFail("No TLS server: \(error)")
+            }
+        }
+        var proxy = ConnectionProxy(
+            kind: kind, host: "127.0.0.1", port: port,
+            username: signIn?.username, password: signIn?.password)
+        if isTrusted { proxy.testAnchors = [TLSFront.authority] }
+        return proxy
+    }
 
     private func makeConnection(
         to host: String = "computer.invalid",
@@ -20,9 +42,7 @@ final class ConnectionProxyTests: XCTestCase {
     ) -> TCPConnection {
         TCPConnection(
             host: host, port: port,
-            proxy: ConnectionProxy(
-                kind: kind, host: "127.0.0.1", port: server.port,
-                username: signIn?.username, password: signIn?.password),
+            proxy: makeProxy(server, kind: kind, signIn: signIn),
             maxDialAttempts: attempts,
             dialRetryBackoffNanos: 10_000_000,
             connectTimeoutSeconds: timeout)
@@ -84,7 +104,8 @@ final class ConnectionProxyTests: XCTestCase {
         let bytes = "ipv6:20010db8000000000000000000000001:5900"
         for host in ["2001:db8::1", "[2001:db8::1]"] {
             for (kind, expected) in [
-                (ConnectionProxy.Kind.httpConnect, "[2001:db8::1]:5900"), (.socks5, bytes),
+                (ConnectionProxy.Kind.httpConnect, "[2001:db8::1]:5900"),
+                (.httpsConnect, "[2001:db8::1]:5900"), (.socks5, bytes),
             ] {
                 let server = try FakeProxyServer(.connect(greeting: Data("!".utf8)))
                 defer { server.close() }
@@ -182,7 +203,7 @@ final class ConnectionProxyTests: XCTestCase {
         }
     }
 
-    /// Only loopback addresses bypass the proxy; other local interface addresses are proxied.
+    /// Local interface addresses are sent to the proxy rather than connected directly.
     func testAnotherAddressOfThisDeviceIsAskedOfTheProxy() async throws {
         guard let address = Self.networkAddress() else {
             throw XCTSkip("This device has no other address")
@@ -231,9 +252,7 @@ final class ConnectionProxyTests: XCTestCase {
             let server = try FakeProxyServer(
                 .connect(greeting: Data("server".utf8)), signIn: signIn)
             defer { server.close() }
-            let proxy = ConnectionProxy(
-                kind: kind, host: "127.0.0.1", port: server.port,
-                username: signIn.username, password: signIn.password)
+            let proxy = makeProxy(server, kind: kind, signIn: signIn)
             let speaker = FirstSpeaker(server)
             let channel = try await proxy.connect(
                 NIOTSConnectionBootstrap(group: group),
@@ -246,6 +265,8 @@ final class ConnectionProxyTests: XCTestCase {
             }
             XCTAssertEqual(speaker.targetsWhenActive, [["computer.invalid:22"]], "\(kind)")
             XCTAssertEqual(speaker.heard, "serverclient", "\(kind)")
+            // The proxy's TLS event must not leak to downstream handlers.
+            XCTAssertEqual(speaker.tlsEvents, 0, "\(kind)")
             try await channel.close()
             XCTAssertEqual(speaker.timesInactive, 1, "\(kind)")
 
@@ -253,7 +274,7 @@ final class ConnectionProxyTests: XCTestCase {
             defer { refusing.close() }
             let unheard = FirstSpeaker(refusing)
             do {
-                _ = try await ConnectionProxy(kind: kind, host: "127.0.0.1", port: refusing.port)
+                _ = try await makeProxy(refusing, kind: kind)
                     .connect(
                         NIOTSConnectionBootstrap(group: group),
                         toHost: "computer.invalid", port: 22, timeout: .seconds(10)
@@ -270,44 +291,34 @@ final class ConnectionProxyTests: XCTestCase {
         try await group.shutdownGracefully()
     }
 
-    /// Loopback hosts and localhost names must connect directly, bypassing the proxy.
-    func testThisDeviceIsConnectedToDirectly() async throws {
+    /// Loopback hosts and localhost names must go through the proxy rather than
+    /// connecting directly.
+    func testLoopbackAddressesGoThroughTheProxy() async throws {
         let computer = try FakeProxyServer(.staySilent)
         defer { computer.close() }
-        let gone = try FakeProxyServer(.hangUp)
-        gone.close()
-        let hosts = ["localhost", "computer.localhost", "127.0.0.1"]
+        let hosts = ["localhost", "computer.localhost", "127.0.0.1", "::1"]
         for kind in kinds {
-            let server = try FakeProxyServer(.refuse())
+            let server = try FakeProxyServer(.connect(greeting: Data()))
             defer { server.close() }
             for host in hosts {
                 let connection = makeConnection(
                     to: host, port: computer.port, through: server, kind: kind)
                 try await connection.connect()
                 let peer = await connection.remoteEndpointHost()
-                XCTAssertEqual(peer, "127.0.0.1", "\(host) \(kind)")
+                XCTAssertNil(peer, "\(host) \(kind)")
                 await connection.close()
-
-                // Direct connection refusal should surface as a peer refusal, not a proxy error.
-                let refused = makeConnection(
-                    to: host, port: gone.port, through: server, kind: kind)
-                do {
-                    try await refused.connect()
-                    XCTFail("It connected")
-                } catch {
-                    XCTAssertEqual(
-                        error as? VNCProtocolError, TCPConnection.refusedError, "\(host) \(kind)")
-                }
             }
-            XCTAssertEqual(server.connections, 0, "\(kind)")
+            let expected = hosts.map {
+                if $0 == "::1" {
+                    return kind == .socks5
+                        ? "ipv6:00000000000000000000000000000001:\(computer.port)"
+                        : "[::1]:\(computer.port)"
+                }
+                return "\($0):\(computer.port)"
+            }
+            XCTAssertEqual(server.targets, expected, "\(kind)")
         }
-        XCTAssertEqual(computer.connections, hosts.count * kinds.count)
-        for host in ["LOCALHOST.", "::1", "[::1]", "127.9.9.9", "::ffff:127.0.0.1"] {
-            XCTAssertTrue(ConnectionProxy.isThisDevice(host), host)
-        }
-        for host in ["localhost.example.com", "notlocalhost", "128.0.0.1", "::2", "computer"] {
-            XCTAssertFalse(ConnectionProxy.isThisDevice(host), host)
-        }
+        XCTAssertEqual(computer.connections, 0)
     }
 
     // MARK: Failing
@@ -441,7 +452,9 @@ final class ConnectionProxyTests: XCTestCase {
     /// HTTP CONNECT sends Basic credentials preemptively and still succeeds
     /// when the proxy does not require authentication.
     func testAProxyThatWantsNoSignInConnectsWithOneToo() async throws {
-        for (kind, sent) in [(ConnectionProxy.Kind.httpConnect, [signIn]), (.socks5, [])] {
+        for (kind, sent) in [
+            (ConnectionProxy.Kind.httpConnect, [signIn]), (.httpsConnect, [signIn]), (.socks5, []),
+        ] {
             let server = try FakeProxyServer(.connect(greeting: Data()))
             defer { server.close() }
             let connection = makeConnection(through: server, kind: kind, signIn: signIn)
@@ -514,6 +527,62 @@ final class ConnectionProxyTests: XCTestCase {
         }
     }
 
+    // MARK: TLS to the proxy
+
+    /// Verifies that untrusted, expired, or mismatched proxy certificates fail
+    /// immediately without sending credentials or waiting for a timeout.
+    func testAProxyWithACertificateThatIsNotTrustedIsToldNothing() async throws {
+        let clock = ContinuousClock()
+        for (certificate, isTrusted) in [
+            (TLSFront.Certificate.valid, false), (.wrongName, true), (.expired, true),
+        ] {
+            let server = try FakeProxyServer(.connect(greeting: Data()), signIn: signIn)
+            defer { server.close() }
+            let connection = TCPConnection(
+                host: "computer.invalid", port: 5900,
+                proxy: makeProxy(
+                    server, kind: .httpsConnect, signIn: signIn,
+                    certificate: certificate, isTrusted: isTrusted))
+            let start = clock.now
+            let error = await failure(connection)
+            XCTAssertEqual(error, .certificateNotTrusted, "\(certificate)")
+            XCTAssertEqual(server.connections, 0, "\(certificate)")
+            XCTAssertLessThan(clock.now - start, .seconds(8))
+        }
+    }
+
+    /// Verifies that connecting with `.httpsConnect` to a non-TLS proxy fails immediately.
+    func testAProxyThatDoesNotSpeakTLSFailsAtOnce() async throws {
+        let clock = ContinuousClock()
+        let refusal = Data("HTTP/1.1 400 Bad Request\r\n\r\n".utf8)
+        for behaviour in [
+            FakeProxyServer.Behaviour.say(refusal), .sayAndHangUp(refusal), .sayAndHangUp(Data()),
+        ] {
+            let server = try FakeProxyServer(behaviour)
+            defer { server.close() }
+            let start = clock.now
+            let error = await failure(TCPConnection(
+                host: "computer.invalid", port: 5900,
+                proxy: ConnectionProxy(
+                    kind: .httpsConnect, host: "127.0.0.1", port: server.port,
+                    username: signIn.username, password: signIn.password)))
+            XCTAssertEqual(error, .failed, "\(behaviour)")
+            XCTAssertEqual(server.connections, 1, "\(behaviour)")
+            XCTAssertEqual(server.signIns, [], "\(behaviour)")
+            XCTAssertLessThan(clock.now - start, .seconds(8))
+        }
+    }
+
+    func testAProxyThatNeverAnswersTheTLSHandshakeTimesOut() async throws {
+        let server = try FakeProxyServer(.staySilent)
+        defer { server.close() }
+        let error = await failure(TCPConnection(
+            host: "computer.invalid", port: 5900,
+            proxy: ConnectionProxy(kind: .httpsConnect, host: "127.0.0.1", port: server.port),
+            maxDialAttempts: 1, dialRetryBackoffNanos: 0, connectTimeoutSeconds: 1))
+        XCTAssertEqual(error, .timedOut)
+    }
+
     // MARK: What an error means
 
     func testWhatMayStillPassIsNotAFailureYet() {
@@ -558,6 +627,7 @@ private final class FirstSpeaker: ChannelInboundHandler, @unchecked Sendable {
     private var targets: [[String]] = []
     private var text = ""
     private var inactive = 0
+    private var tls = 0
 
     init(_ server: FakeProxyServer) { self.server = server }
 
@@ -565,6 +635,7 @@ private final class FirstSpeaker: ChannelInboundHandler, @unchecked Sendable {
     var targetsWhenActive: [[String]] { lock.withLock { targets } }
     var heard: String { lock.withLock { text } }
     var timesInactive: Int { lock.withLock { inactive } }
+    var tlsEvents: Int { lock.withLock { tls } }
 
     func channelActive(context: ChannelHandlerContext) {
         lock.withLock { targets.append(Array(Set(server.targets))) }
@@ -577,5 +648,9 @@ private final class FirstSpeaker: ChannelInboundHandler, @unchecked Sendable {
 
     func channelInactive(context _: ChannelHandlerContext) {
         lock.withLock { inactive += 1 }
+    }
+
+    func userInboundEventTriggered(context _: ChannelHandlerContext, event: Any) {
+        if event is TLSUserEvent { lock.withLock { tls += 1 } }
     }
 }

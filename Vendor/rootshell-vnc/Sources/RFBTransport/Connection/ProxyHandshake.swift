@@ -1,5 +1,6 @@
 import Foundation
 import NIOCore
+import NIOTLS
 
 enum ProxyHandshakeStep: Equatable {
     /// More bytes are needed before the proxy's response can be parsed.
@@ -152,6 +153,9 @@ final class ProxyHandshakeHandler: ChannelInboundHandler, RemovableChannelHandle
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
         if !isDone, case ChannelEvent.inputClosed = event {
             fail(.failed, context: context)
+        } else if !isDone, event is TLSUserEvent {
+            // Swallow the proxy's TLS handshake event so downstream handlers do not
+            // mistake it for the target computer's TLS handshake.
         } else {
             context.fireUserInboundEventTriggered(event)
         }
