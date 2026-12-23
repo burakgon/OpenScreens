@@ -165,7 +165,10 @@ public struct SSHTunnelFactory: Sendable {
     public var credential: SSHCredential
     public var knownHosts: KnownHostsStore
     public var hostKeyPolicy: SSHHostKeyPolicy
-    /// See ``SSHClient/connect(host:port:username:credential:knownHosts:hostKeyPolicy:timeout:)``.
+    /// Optional proxy used to reach the SSH server. The target computer is
+    /// then reached directly from the SSH server.
+    public var proxy: ConnectionProxy?
+    /// See ``SSHClient/connect(host:port:username:credential:knownHosts:hostKeyPolicy:proxy:timeout:)``.
     public var timeout: Duration
 
     public init(
@@ -175,6 +178,7 @@ public struct SSHTunnelFactory: Sendable {
         credential: SSHCredential,
         knownHosts: KnownHostsStore = KnownHostsStore(),
         hostKeyPolicy: @escaping SSHHostKeyPolicy,
+        proxy: ConnectionProxy? = nil,
         timeout: Duration = .seconds(15)
     ) {
         self.sshHost = sshHost
@@ -183,6 +187,7 @@ public struct SSHTunnelFactory: Sendable {
         self.credential = credential
         self.knownHosts = knownHosts
         self.hostKeyPolicy = hostKeyPolicy
+        self.proxy = proxy
         self.timeout = timeout
     }
 
@@ -208,6 +213,7 @@ public struct SSHTunnelFactory: Sendable {
             credential: credential,
             knownHosts: knownHosts,
             hostKeyPolicy: hostKeyPolicy,
+            proxy: proxy,
             timeout: timeout)
         do {
             let stream = try await client.openForwardingChannel(

@@ -3,6 +3,7 @@ import Network
 import NIOCore
 import NIOSSH
 import NIOTransportServices
+import RFBTransport
 
 /// What a user signs in to an SSH server with.
 public enum SSHCredential: Sendable {
@@ -102,11 +103,13 @@ public typealias SSHHostKeyPolicy = @Sendable (SSHHostKeyChallenge) async -> Boo
 /// client and everything opened from it have been let go.
 ///
 /// The connection is made with Network.framework, so it follows the system's
-/// routing, VPN and proxy configuration on both iOS and macOS. A server that
-/// goes silent is noticed after about 80 seconds, whether the connection was
-/// idle or had data on its way: TCP keepalive is on for the first case, and
-/// its probes keep NAT mappings alive while a session sits idle; the system
-/// is told to give up retrying after as long for the second.
+/// routing, VPN and proxy configuration on both iOS and macOS, unless it is
+/// given a proxy of its own to go through.
+///
+/// A server that goes silent is noticed after about 80 seconds, whether the
+/// connection was idle or had data on its way: TCP keepalive is on for the
+/// first case, and its probes keep NAT mappings alive while a session sits
+/// idle; the system is told to give up retrying after as long for the second.
 ///
 /// A server may replace the connection's encryption keys whenever it sees
 /// fit, typically after so much data or time (`RekeyLimit` in OpenSSH).
@@ -177,6 +180,9 @@ public final class SSHClient: Sendable {
     ///   - hostKeyPolicy: Decides whether to trust the key the server
     ///     presents. See ``knownHostsPolicy(trustUnknownHosts:)`` for the
     ///     ready-made one.
+    ///   - proxy: Optional proxy used to reach the SSH server. The proxy is
+    ///     never bypassed. Host key verification still uses the SSH server's
+    ///     `host` and `port`.
     ///   - timeout: How long the server may take to accept the connection,
     ///     and again to complete the SSH handshake and sign-in. Time spent in
     ///     `hostKeyPolicy` does not count. The same allowance later applies
@@ -191,6 +197,7 @@ public final class SSHClient: Sendable {
         credential: SSHCredential,
         knownHosts: KnownHostsStore = KnownHostsStore(),
         hostKeyPolicy: @escaping SSHHostKeyPolicy,
+        proxy: ConnectionProxy? = nil,
         timeout: Duration = .seconds(15)
     ) async throws -> SSHClient {
         guard !host.isEmpty else {
@@ -214,29 +221,38 @@ public final class SSHClient: Sendable {
 
         return try await withTaskCancellationHandler {
             do {
-                let (channel, authentication, gate) = try await bootstrap(timeout: timeout)
-                    .connect(host: host, port: port) { channel in
-                        channel.eventLoop.makeCompletedFuture {
-                            try attempt.adopt(channel)
-                            let handshake = SSHHandshakeHandler(
-                                configuration: configuration,
-                                attempt: attempt,
-                                log: log,
-                                eventLoop: channel.eventLoop)
-                            let gate = SSHKeyExchangeGate(timeout: timeout)
-                            let ssh = NIOSSHHandler(
-                                role: .client(SSHClientConfiguration(
-                                    userAuthDelegate: handshake,
-                                    serverAuthDelegate: handshake,
-                                    transportProtectionSchemes: SSHKeyExchangeGate.transportProtectionSchemes)),
-                                allocator: channel.allocator,
-                                inboundChildChannelInitializer: refuseChannel)
-                            try channel.pipeline.syncOperations.addHandlers([gate, ssh, handshake])
-                            return (
-                                channel, handshake.authentication,
-                                NIOLoopBound(gate, eventLoop: channel.eventLoop))
-                        }
+                let initializer: @Sendable (any Channel) -> EventLoopFuture<(
+                    any Channel, EventLoopFuture<Void>, NIOLoopBound<SSHKeyExchangeGate>
+                )> = { channel in
+                    channel.eventLoop.makeCompletedFuture {
+                        try attempt.adopt(channel)
+                        let handshake = SSHHandshakeHandler(
+                            configuration: configuration,
+                            attempt: attempt,
+                            log: log,
+                            eventLoop: channel.eventLoop)
+                        let gate = SSHKeyExchangeGate(timeout: timeout)
+                        let ssh = NIOSSHHandler(
+                            role: .client(SSHClientConfiguration(
+                                userAuthDelegate: handshake,
+                                serverAuthDelegate: handshake,
+                                transportProtectionSchemes: SSHKeyExchangeGate.transportProtectionSchemes)),
+                            allocator: channel.allocator,
+                            inboundChildChannelInitializer: refuseChannel)
+                        try channel.pipeline.syncOperations.addHandlers([gate, ssh, handshake])
+                        return (
+                            channel, handshake.authentication,
+                            NIOLoopBound(gate, eventLoop: channel.eventLoop))
                     }
+                }
+                let (channel, authentication, gate) = if let proxy {
+                    try await proxy.connect(
+                        bootstrap(timeout: timeout), toHost: host, port: UInt16(port), timeout: timeout,
+                        configureParameters: configureParameters, channelInitializer: initializer)
+                } else {
+                    try await bootstrap(timeout: timeout)
+                        .connect(host: host, port: port, channelInitializer: initializer)
+                }
                 try await authentication.get()
                 try Task.checkCancellation()
                 return SSHClient(
@@ -274,7 +290,13 @@ public final class SSHClient: Sendable {
             .withQoS(.userInitiated)
             .tcpOptions(tcpOptions(timeout: timeout))
             .channelOption(NIOTSChannelOptions.maximumReceiveLength, value: maximumReceiveLength)
-            .configureNWParameters { $0.serviceClass = .responsiveData }
+            .configureNWParameters(configureParameters)
+    }
+
+    /// Configures common `NWParameters` for both direct and proxied
+    /// connections.
+    @Sendable private static func configureParameters(_ parameters: NWParameters) {
+        parameters.serviceClass = .responsiveData
     }
 
     /// How the connection's TCP is set up.
