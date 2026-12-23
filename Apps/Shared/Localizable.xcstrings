@@ -8047,6 +8047,16 @@
         }
       }
     },
+    "The proxy's certificate is not trusted, or does not match its address." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理的证书不受信任，或者与其地址不匹配。"
+          }
+        }
+      }
+    },
     "The remote Mac did not confirm the change, so its display may still be visible to people nearby." : {
       "localizations" : {
         "zh-Hans" : {

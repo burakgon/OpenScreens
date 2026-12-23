@@ -32,6 +32,10 @@ import Testing
             .connectionProxy(credentials: credentials)
             == ConnectionProxy(kind: .httpConnect, host: "proxy.example", port: 8080))
 
+        #expect(try computer(ProxySettings(kind: .https, host: "proxy.example"))
+            .connectionProxy(credentials: credentials)
+            == ConnectionProxy(kind: .httpsConnect, host: "proxy.example", port: 443))
+
         let signsIn = computer(ProxySettings(kind: .socks5, host: "10.0.0.1", port: 9050, username: "me"))
         try credentials.setPassword("for the screen", for: signsIn.id)
         #expect(try signsIn.connectionProxy(credentials: credentials)

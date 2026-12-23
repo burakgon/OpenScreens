@@ -41,6 +41,7 @@ extension Computer {
         switch proxy.kind {
         case .off: return nil
         case .http: kind = .httpConnect
+        case .https: kind = .httpsConnect
         case .socks5: kind = .socks5
         case .unsupported: throw .unsupportedKind
         }
@@ -77,6 +78,8 @@ extension ConnectionProxyError {
         switch self {
         case .proxyUnreachable:
             String(localized: "The proxy could not be reached. Check its address and port.")
+        case .certificateNotTrusted:
+            String(localized: "The proxy's certificate is not trusted, or does not match its address.")
         case .signInFailed:
             String(localized: "The proxy did not accept the user name and password, or needs them to be set.")
         case .computerUnreachable:

@@ -1032,13 +1032,15 @@ public struct ProxySettings: Codable, Hashable, Sendable {
 public enum ProxyKind: String, CaseIterable, Identifiable, Sendable {
     case off
     case http
+    /// HTTP CONNECT over TLS to the proxy.
+    case https
     case socks5
     /// A kind only a newer version knows. It is not taken for ``off``, which
     /// would connect directly when a proxy was asked for.
     case unsupported
 
     /// The kinds to choose from, which leaves out ``unsupported``.
-    public static let allCases: [ProxyKind] = [.off, .http, .socks5]
+    public static let allCases: [ProxyKind] = [.off, .http, .https, .socks5]
 
     public var id: Self { self }
 
@@ -1046,6 +1048,7 @@ public enum ProxyKind: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .off: String(localized: "Off")
         case .http: "HTTP CONNECT"
+        case .https: "HTTPS CONNECT"
         case .socks5: "SOCKS5"
         case .unsupported: String(localized: "Not Supported")
         }
@@ -1055,6 +1058,7 @@ public enum ProxyKind: String, CaseIterable, Identifiable, Sendable {
     public var defaultPort: Int? {
         switch self {
         case .http: 8080
+        case .https: 443
         case .socks5: 1080
         case .off, .unsupported: nil
         }

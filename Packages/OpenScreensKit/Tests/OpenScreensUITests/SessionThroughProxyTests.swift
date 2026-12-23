@@ -112,6 +112,28 @@ struct SessionThroughProxyTests {
         #expect(!session.mayLackLocalNetwork)
     }
 
+    /// Verifies that an untrusted proxy certificate fails the session with no bypass
+    /// and sends no request or credentials to the proxy.
+    @Test func aProxyWhoseCertificateIsNotTrustedIsAFailure() async throws {
+        let server = try SessionTesting.server()
+        let port = try await server.start()
+        defer { server.stop() }
+        let proxy = try ProxyTestServer(.relay(toPort: Int(port)))
+        defer { proxy.close() }
+        let model = try SessionTesting.model()
+        let session = model.sessions.open(
+            try add(to: model, port: port, through: proxy.tlsPort(), kind: .https, password: "secret"))
+        defer { model.sessions.close(session) }
+
+        session.start()
+
+        #expect(await outcome(of: session) == .failed(
+            "The proxy's certificate is not trusted, or does not match its address."))
+        #expect(!session.mayLackLocalNetwork)
+        #expect(proxy.targets.isEmpty)
+        #expect(proxy.signIns.isEmpty)
+    }
+
     /// Even when the target computer is directly reachable, invalid or
     /// unsupported proxy settings must fail instead of falling back to a
     /// direct connection.

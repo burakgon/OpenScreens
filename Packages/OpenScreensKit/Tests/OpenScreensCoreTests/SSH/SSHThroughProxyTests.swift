@@ -3,10 +3,22 @@
 import Foundation
 import RFBProtocol
 import RFBTestServer
-import RFBTransport
 import Testing
+@testable import RFBTransport
 @testable import OpenScreensCore
 @testable import OpenScreensUI
+
+extension ProxyTestServer {
+    /// Builds a `ConnectionProxy` targeting this server, using TLS with the test
+    /// CA trusted when `kind` is `.httpsConnect`.
+    func proxy(_ kind: ConnectionProxy.Kind, username: String? = nil, password: String? = nil) throws -> ConnectionProxy {
+        var proxy = ConnectionProxy(
+            kind: kind, host: "127.0.0.1", port: kind == .httpsConnect ? try tlsPort() : port,
+            username: username, password: password)
+        proxy.testAnchors = [TLSFront.authority]
+        return proxy
+    }
+}
 
 extension SSHTests.SSHIntegrationTests {
 
@@ -26,7 +38,7 @@ extension SSHTests.SSHIntegrationTests {
                 credential: .key(server.clientKey),
                 knownHosts: KnownHostsStore(fileURL: nil),
                 hostKeyPolicy: SSHClient.knownHostsPolicy(trustUnknownHosts: true),
-                proxy: ConnectionProxy(kind: kind, host: "127.0.0.1", port: proxy.port)
+                proxy: try proxy.proxy(kind)
             ).provider
 
             // "computer.invalid" does not resolve, so when `sshHost` is empty
@@ -57,7 +69,7 @@ extension SSHTests.SSHIntegrationTests {
                 credential: .key(server.clientKey),
                 knownHosts: KnownHostsStore(fileURL: nil),
                 hostKeyPolicy: SSHClient.knownHostsPolicy(trustUnknownHosts: true),
-                proxy: ConnectionProxy(kind: kind, host: "127.0.0.1", port: proxy.port)
+                proxy: try proxy.proxy(kind)
             ).provider
             let session = TransportSession(
                 host: "computer.invalid",
@@ -96,8 +108,7 @@ extension SSHTests {
                 let asked = Recorder<String>()
                 let client = try await Self.connect(
                     to: "computer.invalid", port: 2022,
-                    through: ConnectionProxy(
-                        kind: kind, host: "127.0.0.1", port: proxy.port, username: "me", password: "right"),
+                    through: proxy.proxy(kind, username: "me", password: "right"),
                     knownHosts: knownHosts,
                     hostKeyPolicy: { challenge in
                         asked.record("\(challenge.host):\(challenge.port)")
@@ -130,24 +141,63 @@ extension SSHTests {
                 gone.close()
 
                 func failure(
-                    through port: UInt16, password: String? = nil, timeout: Duration = .seconds(10)
+                    through server: ProxyTestServer, password: String? = nil, timeout: Duration = .seconds(10)
                 ) async -> SSHError? {
                     await #expect(throws: SSHError.self) {
                         try await Self.connect(
                             to: "computer.invalid",
-                            through: ConnectionProxy(
-                                kind: kind, host: "127.0.0.1", port: port,
-                                username: password.map { _ in "me" }, password: password),
+                            through: server.proxy(
+                                kind, username: password.map { _ in "me" }, password: password),
                             timeout: timeout)
                     }
                 }
-                #expect(await failure(through: picky.port, password: "wrong") == .proxyFailed(.signInFailed))
-                #expect(await failure(through: picky.port) == .proxyFailed(.signInFailed))
-                #expect(await failure(through: refusing.port) == .proxyFailed(.computerUnreachable))
-                #expect(await failure(through: silent.port, timeout: .seconds(1)) == .proxyFailed(.timedOut))
-                #expect(await failure(through: gone.port) == .proxyFailed(.proxyUnreachable))
+                #expect(await failure(through: picky, password: "wrong") == .proxyFailed(.signInFailed))
+                #expect(await failure(through: picky) == .proxyFailed(.signInFailed))
+                #expect(await failure(through: refusing) == .proxyFailed(.computerUnreachable))
+                #expect(await failure(through: silent, timeout: .seconds(1)) == .proxyFailed(.timedOut))
+                #expect(await failure(through: gone) == .proxyFailed(.proxyUnreachable))
                 #expect(server.connectionCount == 0)
             }
+        }
+
+        /// Verifies that an untrusted proxy certificate fails with
+        /// `.certificateNotTrusted` before any request is sent to the proxy.
+        @Test func aProxyWhoseCertificateIsNotTrustedIsNotUsed() async throws {
+            let proxy = try ProxyTestServer(.refuse)
+            defer { proxy.close() }
+            let untrusted = ConnectionProxy(
+                kind: .httpsConnect, host: "127.0.0.1", port: try proxy.tlsPort(),
+                username: "me", password: "right")
+            await #expect(throws: SSHError.proxyFailed(.certificateNotTrusted)) {
+                try await Self.connect(to: "computer.invalid", through: untrusted)
+            }
+            #expect(proxy.targets.isEmpty)
+        }
+
+        /// Verifies that the target computer's TLS handshake runs inside the proxy's TLS tunnel.
+        @Test func aComputersTLSGoesThroughAProxyOverTLS() async throws {
+            let echo = try await LoopbackServer.start(.echo)
+            defer { echo.stop() }
+            let computer = try TLSFront(toPort: UInt16(echo.port))
+            defer { computer.close() }
+            let proxy = try ProxyTestServer(.relay(toPort: Int(computer.port)))
+            defer { proxy.close() }
+            let connection = TCPConnection(
+                host: "computer.invalid", port: 5900, proxy: try proxy.proxy(.httpsConnect))
+            try await connection.connect()
+            let asked = Recorder<String>()
+            try await connection.startTLS(configuration: RFBTLSConfiguration(
+                serverHostname: "computer.invalid", serverPort: 5900,
+                certificateValidationHandler: { request in
+                    asked.record(request.host)
+                    return .acceptOnce
+                }))
+            #expect(asked.values == ["computer.invalid"])
+            let payload = Data.testPattern(count: 1024 * 1024)
+            async let received = connection.read(exactly: payload.count)
+            try await connection.send(payload)
+            #expect(try await received == payload)
+            await connection.close()
         }
 
         @Test func anAddressOnlyThisDeviceKnowsIsNotAskedFor() async throws {

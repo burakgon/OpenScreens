@@ -16,6 +16,7 @@ import Testing
     @Test(arguments: [
         ProxySettings(kind: .http, host: "proxy.example"),
         ProxySettings(kind: .socks5, host: "10.0.0.1", port: 9050, username: "me"),
+        ProxySettings(kind: .https, host: "proxy.example"),
         // Turned off, with what was filled in kept for the next time.
         ProxySettings(kind: .off, host: "proxy.example", port: 3128),
     ])
@@ -82,13 +83,15 @@ import Testing
     }
 
     @Test func onlyKindsThatWorkAreOffered() {
-        #expect(ProxyKind.allCases == [.off, .http, .socks5])
-        #expect(ProxyKind.allCases.map(\.title) == ["Off", "HTTP CONNECT", "SOCKS5"])
+        #expect(ProxyKind.allCases == [.off, .http, .https, .socks5])
+        #expect(ProxyKind.allCases.map(\.title) == ["Off", "HTTP CONNECT", "HTTPS CONNECT", "SOCKS5"])
     }
 
     @Test func thePortFollowsTheKindUntilItIsSet() {
         var proxy = ProxySettings(kind: .http, host: "p")
         #expect(proxy.effectivePort == 8080)
+        proxy.kind = .https
+        #expect(proxy.effectivePort == 443)
         proxy.kind = .socks5
         #expect(proxy.effectivePort == 1080)
         proxy.port = 9050

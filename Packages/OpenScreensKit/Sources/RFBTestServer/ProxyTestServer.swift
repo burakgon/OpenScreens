@@ -33,6 +33,7 @@ public final class ProxyTestServer: @unchecked Sendable {
     private let signIn: SignIn?
     private let lock = NSLock()
     private var listener: Int32
+    private var fronts: [TLSFront] = []
     private var sockets: Set<Int32> = []
     private var recordedTargets: [String] = []
     private var recordedSignIns: [SignIn] = []
@@ -101,14 +102,28 @@ public final class ProxyTestServer: @unchecked Sendable {
     /// All proxy credentials presented by clients, whether valid or invalid.
     public var signIns: [SignIn] { lock.withLock { recordedSignIns } }
 
+    /// Returns a local port that terminates TLS and forwards to ``port``.
+    public func tlsPort(certificate: TLSFront.Certificate = .valid) throws -> UInt16 {
+        try lock.withLock {
+            // If already closed, return the dead port so connections fail as expected.
+            guard listener >= 0 else { return port }
+            let front = try TLSFront(toPort: port, certificate: certificate)
+            fronts.append(front)
+            return front.port
+        }
+    }
+
     /// Shuts down active relayed connections and stops accepting new ones.
     public func close() {
-        lock.withLock {
+        let fronts = lock.withLock {
             // Unblock active readers; their worker threads own closing the FDs.
             for socket in sockets { _ = shutdown(socket, SHUT_RDWR) }
             if listener >= 0 { Darwin.close(listener) }
             listener = -1
+            defer { self.fronts = [] }
+            return self.fronts
         }
+        fronts.forEach { $0.close() }
     }
 
     private static func loopback(port: UInt16) -> sockaddr_in {

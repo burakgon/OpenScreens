@@ -437,8 +437,8 @@ to the same Macs. What OpenScreens adds:
 - **SSH tunnels** carry the whole connection inside SSH, with a password or a
   key. A server's key is shown before it is trusted, and a changed key stops
   the connection.
-- **Per-computer proxies** (HTTP CONNECT or SOCKS5) for networks that require
-  outbound connections to go through a proxy: see [Through a proxy](#through-a-proxy).
+- **Per-computer proxies** (HTTP CONNECT, HTTPS CONNECT, or SOCKS5) for networks
+  that require outbound connections to go through a proxy: see [Through a proxy](#through-a-proxy).
 - **Wake-on-LAN** wakes a sleeping computer first (from the Mac app).
 - `vnc://` links, a menu bar item on the Mac, actions for Shortcuts, and an
   optional localhost-only MCP server for listing, searching, editing
@@ -605,11 +605,16 @@ reach a computer from elsewhere:
 
 ### Through a proxy
 
-On Mac, iPhone, and iPad, you can reach a computer through an HTTP CONNECT
-or SOCKS5 proxy. In the computer's settings, under **Proxy**, choose the proxy
-type and enter its address. The port defaults to 8080 for HTTP CONNECT and
-1080 for SOCKS5. A username and password are optional; the password is stored
-in your Keychain.
+On Mac, iPhone, and iPad, you can reach a computer through an HTTP CONNECT,
+HTTPS CONNECT, or SOCKS5 proxy. In the computer's settings, under **Proxy**,
+choose the proxy type and enter its address. A username and password are
+optional; the password is stored in your Keychain.
+
+| Type | Use it for | Default port |
+|---|---|---|
+| **HTTP CONNECT** | A proxy whose address starts with `http://`, even if your system or network calls it an "HTTPS proxy" | 8080 |
+| **HTTPS CONNECT** | A proxy whose address starts with `https://` | 443 |
+| **SOCKS5** | A SOCKS proxy | 1080 |
 
 The proxy carries VNC, Remote Desktop, SSH tunnels, and the Files window. It
 must allow connections to the target port (typically 5900 for VNC, 3389 for
@@ -617,21 +622,38 @@ Remote Desktop, and 22 for SSH). When **Connect Through SSH** is enabled, the
 app connects to the SSH server through the proxy and reaches the computer from
 the SSH server.
 
-- **A proxy does not encrypt traffic**, and proxy credentials are sent
-  unencrypted. Enable **Connect Through SSH** as well to protect the session.
+- **A proxy does not encrypt the session all the way to the computer.** HTTPS
+  CONNECT encrypts the connection as far as the proxy, including the proxy
+  credentials. HTTP CONNECT and SOCKS5 encrypt nothing and send the proxy
+  credentials unencrypted. Enable **Connect Through SSH** as well to protect
+  the session.
 - The proxy resolves the computer's hostname, so use a hostname or address
-  reachable from the proxy. Local loopback addresses, such as `localhost`,
-  bypass the proxy and connect directly.
+  reachable from the proxy. All addresses, including loopback addresses such as
+  `localhost` and `127.0.0.1`, are sent to the proxy.
 - If the proxy fails, the connection fails; it never falls back to a direct
   connection.
 - High Performance mode is unavailable over a proxy; sessions use Standard
   mode instead.
 - The proxy is not used for Wake-on-LAN, Nearby discovery, the Tailscale list,
   update checks, or Quick Connect to unsaved addresses.
-- HTTPS proxies and PAC files are not supported.
-- HTTP proxies that require authentication must support Basic authentication.
+- PAC files are not supported.
+- HTTP and HTTPS proxies that require authentication must support Basic authentication.
 - Restoring a backup created before the proxy was configured disables the
   proxy. Verify the computer's proxy settings before reconnecting.
+
+#### Certificates for HTTPS CONNECT
+
+The proxy's certificate must be trusted by your device and be valid for the
+exact host name or IP address you entered. Otherwise OpenScreens does not
+connect, and there is no option to continue anyway. If the proxy uses a
+certificate from a private certificate authority (CA), make your device trust
+that CA first:
+
+- **Mac:** add the CA certificate to Keychain Access, open it, and under
+  **Trust**, set **Secure Sockets Layer (SSL)** to **Always Trust**. Adding it
+  without changing this setting is not enough.
+- **iPhone and iPad:** install the CA certificate as a profile, then turn it on
+  in **Settings > General > About > Certificate Trust Settings**.
 
 ## How a session is protected
 
