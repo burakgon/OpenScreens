@@ -860,6 +860,11 @@ public final class VNCSession {
     /// The last protocol error that occurred, if any.
     public var lastError: VNCProtocolError?
 
+    /// The proxy error from the last connection attempt, if it failed at the
+    /// proxy. ``connect(credentials:)`` wraps this in `VNCError.connectionFailed`,
+    /// which only carries the error message string.
+    public private(set) var lastProxyError: ConnectionProxyError?
+
     /// Whether the server is using high-performance (HEVC/H.264) mode.
     public var isHighPerformanceMode: Bool = false
 
@@ -1585,6 +1590,7 @@ public final class VNCSession {
                 + "\(configuration.effectiveEncodings.contains(.unknown(1105)))")
         appleMediaTilesPerFrameOverride = nil
         lastError = nil
+        lastProxyError = nil
         currentImage = nil
         framebufferPresenter.clear()
         leftOverFramebufferPictureSize = nil
@@ -1632,6 +1638,7 @@ public final class VNCSession {
             closeTransport()
             guard let error = error as? VNCProtocolError else {
                 let message = error.localizedDescription
+                lastProxyError = error as? ConnectionProxyError
                 connectionState = .failed(message)
                 cleanupTransport(clearCredentials: true)
                 throw VNCError.connectionFailed(message)
@@ -4814,6 +4821,7 @@ public final class VNCSession {
                     self.cleanupTransport(clearCredentials: false)
                     self.connectionAttempt &+= 1
                     self.reconnectAttemptsUsed = max(self.reconnectAttemptsUsed, attempt)
+                    self.lastProxyError = nil
                     try await self.establishTransport(credentials: credentials)
                     // A connection that came back is not a declined one,
                     // whatever gave up before it.
@@ -4844,6 +4852,14 @@ public final class VNCSession {
                         "Reconnect attempt \(attempt) failed: \(error.localizedDescription)")
                     if let transport = self.transportSession {
                         await transport.disconnect()
+                    }
+                    self.lastProxyError = error as? ConnectionProxyError
+                    if self.lastProxyError == .signInFailed {
+                        // Stop automatic reconnection on proxy auth failure, just like an invalid server password.
+                        self.automaticRecoveryDeclined = true
+                        self.connectionState = .failed(error.localizedDescription)
+                        self.cleanupTransport(clearCredentials: false)
+                        return
                     }
                 }
             }

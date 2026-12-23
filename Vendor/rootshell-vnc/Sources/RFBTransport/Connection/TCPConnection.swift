@@ -44,6 +44,7 @@ public actor TCPConnection: RFBConnection {
 
     private let host: String
     private let port: UInt16
+    private let proxy: ConnectionProxy?
     private let log = VNCLogger(category: "TCPConnection")
     private var channel: Channel?
     private var inboundHandler: InboundByteStreamHandler?
@@ -124,9 +125,12 @@ public actor TCPConnection: RFBConnection {
         }
     }
 
-    public init(host: String, port: UInt16) {
+    /// - Parameter proxy: Optional proxy to route the connection through (with
+    ///   no direct fallback). When set, ``connect()`` throws a
+    ///   ``ConnectionProxyError`` on failure.
+    public init(host: String, port: UInt16, proxy: ConnectionProxy? = nil) {
         self.init(
-            host: host, port: port,
+            host: host, port: port, proxy: proxy,
             maxDialAttempts: 3,
             dialRetryBackoffNanos: 1_000_000_000,
             connectTimeoutSeconds: 10)
@@ -135,6 +139,7 @@ public actor TCPConnection: RFBConnection {
     init(
         host: String,
         port: UInt16,
+        proxy: ConnectionProxy? = nil,
         maxDialAttempts: Int,
         dialRetryBackoffNanos: UInt64,
         connectTimeoutSeconds: Int,
@@ -143,6 +148,7 @@ public actor TCPConnection: RFBConnection {
     ) {
         self.host = host
         self.port = port
+        self.proxy = proxy
         self.maxDialAttempts = max(1, maxDialAttempts)
         self.dialRetryBackoffNanos = dialRetryBackoffNanos
         self.connectTimeoutSeconds = max(1, connectTimeoutSeconds)
@@ -171,7 +177,9 @@ public actor TCPConnection: RFBConnection {
                 // Network.framework's .waiting (cold DNS or path not ready).
                 let elapsedMilliseconds =
                     (DispatchTime.now().uptimeNanoseconds &- attemptStart) / 1_000_000
-                guard attempt < maxDialAttempts, !isClosing else {
+                let isWorthRetrying =
+                    (error as? ConnectionProxyError)?.isWorthRetrying ?? true
+                guard attempt < maxDialAttempts, isWorthRetrying, !isClosing else {
                     log.error(
                         "Connect attempt \(attempt)/\(maxDialAttempts) to \(host):\(port) "
                             + "failed after \(elapsedMilliseconds)ms "
@@ -195,7 +203,7 @@ public actor TCPConnection: RFBConnection {
         let handler = InboundByteStreamHandler { [weak self] error in
             Task { await self?.notifyUnexpectedDisconnect(error) }
         }
-        let refusal = ConnectionRefusalHandler()
+        let refusal = ConnectionRefusalHandler(proxyKind: proxy?.kind)
         let tcpOptions = NWProtocolTCP.Options()
         tcpOptions.noDelay = true
         tcpOptions.enableKeepalive = true
@@ -214,8 +222,9 @@ public actor TCPConnection: RFBConnection {
             .channelOption(ChannelOptions.autoRead, value: false)
             .channelOption(NIOTSChannelOptions.maximumReceiveLength, value: maximumReceiveLength)
             .channelOption(NIOTSChannelOptions.allowLocalEndpointReuse, value: true)
-            .configureNWParameters { parameters in
+            .configureNWParameters { [proxy] parameters in
                 parameters.serviceClass = .responsiveData
+                proxy?.apply(to: parameters)
             }
             .channelInitializer { channel in
                 channel.pipeline.addHandler(refusal).flatMap {
@@ -223,16 +232,28 @@ public actor TCPConnection: RFBConnection {
                 }
             }
 
-        log.info("Connecting to \(host):\(port)")
+        log.info(
+            "Connecting to \(host):\(port)"
+                + (proxy.map { " through \($0)" } ?? ""))
         let connectedChannel: any Channel
         do {
-            connectedChannel = try await bootstrap
-                .connect(host: host, port: Int(port))
-                .get()
+            connectedChannel = if let proxy {
+                try await bootstrap
+                    .connect(endpoint: proxy.endpoint(host: host, port: port))
+                    .get()
+            } else {
+                try await bootstrap
+                    .connect(host: host, port: Int(port))
+                    .get()
+            }
         } catch {
-            let protocolError = Self.dialError(error, refused: refusal.wasRefused)
-            handler.finish(throwing: protocolError)
-            throw protocolError
+            let reported: any Error = if let proxy {
+                Self.proxyDialError(error, waiting: refusal.lastError, through: proxy.kind)
+            } else {
+                Self.dialError(error, refused: refusal.wasRefused)
+            }
+            handler.finish(throwing: reported)
+            throw reported
         }
         guard !isClosing else {
             // Closed while the dial was under way, when there was nothing
@@ -277,6 +298,22 @@ public actor TCPConnection: RFBConnection {
         if let error = error as? NWError, case .posix(.ETIMEDOUT) = error { return .timeout }
         if let error = error as? POSIXError, error.code == .ETIMEDOUT { return .timeout }
         return .ioError("Connection failed: \(error.localizedDescription)")
+    }
+
+    /// Maps a failed proxied dial attempt to a ``ConnectionProxyError``.
+    ///
+    /// - Parameter waiting: The last `WaitingForConnectivity` error observed
+    ///   before the dial was aborted or timed out, which is more specific than
+    ///   the resulting cancellation or timeout error.
+    static func proxyDialError(
+        _ error: any Error, waiting: NWError?, through kind: ConnectionProxy.Kind
+    ) -> ConnectionProxyError {
+        if let waiting {
+            if let known = ConnectionProxyError(waiting: waiting, through: kind) { return known }
+            if case .dns = waiting { return .proxyUnreachable }
+        }
+        if case ChannelError.connectTimeout = error { return .timedOut }
+        return ConnectionProxyError(error, through: kind)
     }
 
     public func read(exactly count: Int) async throws -> Data {
@@ -424,7 +461,11 @@ public actor TCPConnection: RFBConnection {
     /// Return the concrete peer selected by Network.framework. In particular,
     /// this preserves IPv6 for a dual-stack Bonjour name instead of asking the
     /// UDP media path to perform a second, potentially different resolution.
+    ///
+    /// Returns `nil` when using a proxy, because Network.framework reports the
+    /// proxy's address rather than the target host's address.
     public func remoteEndpointHost() async -> String? {
+        guard proxy == nil else { return nil }
         guard let channel,
               let path = try? await channel
                 .getOption(NIOTSChannelOptions.currentPath)
@@ -801,11 +842,20 @@ private final class SendableSSLHandler: @unchecked Sendable {
 /// connect timeout before reporting anything. This closes the channel as soon
 /// as the refusal arrives and remembers why, which lets `connect()` move on
 /// to its next attempt at once and name the reason if they all fail.
+///
+/// Proxy rejections are also reported as `.waiting` by Network.framework and
+/// are aborted here in the same way.
 private final class ConnectionRefusalHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = ByteBuffer
 
     private let lock = NSLock()
+    private let proxyKind: ConnectionProxy.Kind?
     private var refused = false
+    private var waitingError: NWError?
+
+    init(proxyKind: ConnectionProxy.Kind?) {
+        self.proxyKind = proxyKind
+    }
 
     var wasRefused: Bool {
         lock.lock()
@@ -813,16 +863,32 @@ private final class ConnectionRefusalHandler: ChannelInboundHandler, @unchecked 
         return refused
     }
 
+    /// The most recent transient error from `WaitingForConnectivity`.
+    var lastError: NWError? {
+        lock.lock()
+        defer { lock.unlock() }
+        return waitingError
+    }
+
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
-        if let waiting = event as? NIOTSNetworkEvents.WaitingForConnectivity,
-           case .posix(let code) = waiting.transientError,
-           code == .ECONNREFUSED {
+        if let waiting = event as? NIOTSNetworkEvents.WaitingForConnectivity {
+            let isFinal = isFinal(waiting.transientError)
             lock.lock()
-            refused = true
+            waitingError = waiting.transientError
+            refused = refused || isFinal
             lock.unlock()
-            context.close(promise: nil)
-            return
+            if isFinal {
+                context.close(promise: nil)
+                return
+            }
         }
         context.fireUserInboundEventTriggered(event)
+    }
+
+    private func isFinal(_ error: NWError) -> Bool {
+        if let proxyKind {
+            return ConnectionProxyError(waiting: error, through: proxyKind) != nil
+        }
+        return error == .posix(.ECONNREFUSED)
     }
 }
