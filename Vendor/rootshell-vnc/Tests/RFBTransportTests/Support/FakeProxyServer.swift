@@ -11,7 +11,7 @@ final class FakeProxyServer: @unchecked Sendable {
         /// Connects, and then sends these bytes and, where it `echoes`,
         /// whatever is sent to it.
         case connect(greeting: Data, echoes: Bool = true)
-        /// Sends these raw bytes as soon as the client sends anything, then stays silent.
+        /// Sends these raw bytes immediately after receiving a request or greeting, then stalls.
         case say(Data)
         /// Turns the connection down, with this status or SOCKS reply.
         case refuse(httpStatus: Int = 502, socksReply: UInt8 = 5)
@@ -31,27 +31,32 @@ final class FakeProxyServer: @unchecked Sendable {
     private let signIn: SignIn?
     private let pieceLength: Int?
     private let boundAddress: Data
+    private let httpAnswer: String
     private let lock = NSLock()
     private var listener: Int32
     private var clients: Set<Int32> = []
     private var recordedTargets: [String] = []
     private var recordedSignIns: [SignIn] = []
+    private var recordedRequests: [String] = []
     private var recordedConnections = 0
 
     /// - Parameters:
-    ///   - signIn: Credentials required by the proxy, if any.
-    ///   - pieceLength: If set, splits each outgoing write into two chunks (the
-    ///     first of this length) separated by a short delay.
-    ///   - boundAddress: The ATYP byte followed by the BND.ADDR bytes to include
-    ///     in the SOCKS5 reply.
+    ///   - signIn: What has to be signed in with, if anything.
+    ///   - pieceLength: Sends what it says in two parts, the first this
+    ///     long, with a moment between them.
+    ///   - boundAddress: What a SOCKS proxy says it connects from, with the
+    ///     byte for its kind.
+    ///   - httpAnswer: Raw HTTP response sent when an HTTP CONNECT succeeds.
     init(
         _ behaviour: Behaviour, signIn: SignIn? = nil, pieceLength: Int? = nil,
-        boundAddress: Data = Data([1, 0, 0, 0, 0])
+        boundAddress: Data = Data([1, 0, 0, 0, 0]),
+        httpAnswer: String = "HTTP/1.1 200 Connection established\r\n\r\n"
     ) throws {
         self.behaviour = behaviour
         self.signIn = signIn
         self.pieceLength = pieceLength
         self.boundAddress = boundAddress
+        self.httpAnswer = httpAnswer
         let listener = socket(AF_INET, SOCK_STREAM, 0)
         var address = sockaddr_in()
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
@@ -92,6 +97,8 @@ final class FakeProxyServer: @unchecked Sendable {
 
     /// What it was asked to connect to, as it was written: `name:port`.
     var targets: [String] { lock.withLock { recordedTargets } }
+    /// Raw HTTP requests received by the fake proxy.
+    var requests: [String] { lock.withLock { recordedRequests } }
     var signIns: [SignIn] { lock.withLock { recordedSignIns } }
     var connections: Int { lock.withLock { recordedConnections } }
 
@@ -152,18 +159,20 @@ final class FakeProxyServer: @unchecked Sendable {
                 guard let byte = read(1, from: client) else { return false }
                 head.append(byte)
             }
-            let lines = String(decoding: head, as: UTF8.self).components(separatedBy: "\r\n")
+            let text = String(decoding: head, as: UTF8.self)
+            lock.withLock { recordedRequests.append(text) }
+            let lines = text.components(separatedBy: "\r\n")
             head = Data()
             let request = lines[0].split(separator: " ")
             guard request.count == 3, request[0] == "CONNECT" else { return false }
             note(target: String(request[1]))
 
+            let given = lines.first { $0.lowercased().hasPrefix("proxy-authorization: basic ") }
+                .flatMap { Data(base64Encoded: String($0.split(separator: " ")[2])) }
+                .map { String(decoding: $0, as: UTF8.self).split(separator: ":", maxSplits: 1) }
+                .map { SignIn(username: String($0[0]), password: String($0[1])) }
+            if let given { note(signIn: given) }
             if let signIn {
-                let given = lines.first { $0.lowercased().hasPrefix("proxy-authorization: basic ") }
-                    .flatMap { Data(base64Encoded: String($0.split(separator: " ")[2])) }
-                    .map { String(decoding: $0, as: UTF8.self).split(separator: ":", maxSplits: 1) }
-                    .map { SignIn(username: String($0[0]), password: String($0[1])) }
-                if let given { note(signIn: given) }
                 guard given == signIn else {
                     reply(407, headers: ["Proxy-Authenticate: Basic realm=\"test\""], to: client)
                     continue
@@ -171,7 +180,7 @@ final class FakeProxyServer: @unchecked Sendable {
             }
             switch behaviour {
             case .connect(let greeting, _):
-                send(Data("HTTP/1.1 200 Connection established\r\n\r\n".utf8) + greeting, to: client)
+                send(Data(httpAnswer.utf8) + greeting, to: client)
                 return true
             case .refuse(let status, _):
                 reply(status, to: client)

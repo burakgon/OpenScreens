@@ -2,17 +2,9 @@ import Foundation
 import Network
 import NIOCore
 
-/// State machine for the SOCKS5 handshake (RFC 1928), including
-/// username/password authentication (RFC 1929).
-struct SOCKSHandshake {
-    enum Step: Equatable {
-        /// More bytes are needed to complete the current proxy reply.
-        case wait
-        case send(ByteBuffer)
-        /// The handshake succeeded; any remaining bytes belong to the target server.
-        case done
-    }
-
+/// What is said to a SOCKS5 proxy (RFC 1928) before it lets the bytes of a
+/// connection through, with its sign-in by name and password (RFC 1929).
+struct SOCKSHandshake: ProxyHandshake {
     private enum State {
         case choosingMethod
         case signingIn
@@ -41,9 +33,9 @@ struct SOCKSHandshake {
         return ByteBuffer(bytes: [Self.version, UInt8(methods.count)] + methods)
     }
 
-    /// Consumes the next complete proxy reply from `buffer`, leaving any
-    /// trailing bytes untouched.
-    mutating func receive(_ buffer: inout ByteBuffer) throws(ConnectionProxyError) -> Step {
+    mutating func receive(
+        _ buffer: inout ByteBuffer
+    ) throws(ConnectionProxyError) -> ProxyHandshakeStep {
         let start = buffer.readerIndex
         switch state {
         case .choosingMethod:
@@ -130,155 +122,6 @@ struct SOCKSHandshake {
         // 1: general SOCKS server failure, 7: command not supported,
         // 8: address type not supported.
         default: .failed
-        }
-    }
-}
-
-/// Leading channel handler that performs the SOCKS5 handshake before
-/// exposing the channel to downstream handlers.
-///
-/// Once the proxy connects to the target, this handler fires `channelActive`,
-/// forwards any trailing bytes received after the SOCKS5 reply, and removes
-/// itself from the pipeline. If the handshake fails, downstream handlers are
-/// never notified of `channelActive`.
-///
-/// Calls `context.read()` explicitly during the handshake because the channel
-/// may have `autoRead` disabled.
-final class SOCKSHandshakeHandler: ChannelInboundHandler, RemovableChannelHandler, @unchecked Sendable {
-    typealias InboundIn = ByteBuffer
-    typealias InboundOut = ByteBuffer
-    typealias OutboundOut = ByteBuffer
-
-    private let lock = NSLock()
-    private var result: Result<Void, ConnectionProxyError>?
-    private var waiter: CheckedContinuation<Void, any Error>?
-
-    // Event-loop-confined state below.
-    private let deadline: NIODeadline
-    private var handshake: SOCKSHandshake
-    private var received = ByteBuffer()
-    private var timeout: Scheduled<Void>?
-    private var hasEnded = false
-    private var isDone = false
-
-    init(_ handshake: SOCKSHandshake, deadline: NIODeadline) {
-        self.handshake = handshake
-        self.deadline = deadline
-    }
-
-    /// Returns once the proxy has connected to the computer.
-    func waitUntilDone() async throws {
-        try await withCheckedThrowingContinuation { continuation in
-            lock.lock()
-            if let result {
-                lock.unlock()
-                continuation.resume(with: result.mapError { $0 as any Error })
-            } else {
-                waiter = continuation
-                lock.unlock()
-            }
-        }
-    }
-
-    private func end(_ result: Result<Void, ConnectionProxyError>) {
-        guard !hasEnded else { return }
-        hasEnded = true
-        timeout?.cancel()
-        timeout = nil
-        lock.lock()
-        self.result = result
-        let waiter = waiter
-        self.waiter = nil
-        lock.unlock()
-        waiter?.resume(with: result.mapError { $0 as any Error })
-    }
-
-    private func fail(_ error: ConnectionProxyError, context: ChannelHandlerContext) {
-        guard !hasEnded else { return }
-        end(.failure(error))
-        received.clear()
-        context.close(promise: nil)
-    }
-
-    func handlerRemoved(context _: ChannelHandlerContext) {
-        end(.failure(.failed))
-    }
-
-    func channelActive(context: ChannelHandlerContext) {
-        // The bootstrap's connectTimeout only covers dialing the proxy;
-        // enforce the same deadline for the handshake itself.
-        let channel = context.channel
-        timeout = context.eventLoop.assumeIsolated().scheduleTask(deadline: deadline) { [weak self] in
-            self?.end(.failure(.timedOut))
-            channel.close(promise: nil)
-        }
-        context.writeAndFlush(wrapOutboundOut(handshake.greeting), promise: nil)
-        context.read()
-    }
-
-    func channelRead(context: ChannelHandlerContext, data: NIOAny) {
-        guard !hasEnded else {
-            if isDone { context.fireChannelRead(data) }
-            return
-        }
-        var bytes = unwrapInboundIn(data)
-        received.writeBuffer(&bytes)
-        do throws(ConnectionProxyError) {
-            while true {
-                switch try handshake.receive(&received) {
-                case .wait:
-                    return
-                case .send(let message):
-                    context.writeAndFlush(wrapOutboundOut(message), promise: nil)
-                case .done:
-                    finish(context: context)
-                    return
-                }
-            }
-        } catch {
-            fail(error, context: context)
-        }
-    }
-
-    private func finish(context: ChannelHandlerContext) {
-        isDone = true
-        context.fireChannelActive()
-        if received.readableBytes > 0, context.channel.isActive {
-            context.fireChannelRead(wrapInboundOut(received))
-        }
-        end(.success(()))
-        context.pipeline.syncOperations.removeHandler(context: context, promise: nil)
-    }
-
-    func channelReadComplete(context: ChannelHandlerContext) {
-        if isDone {
-            context.fireChannelReadComplete()
-        } else if !hasEnded {
-            context.read()
-        }
-    }
-
-    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
-        if !isDone, case ChannelEvent.inputClosed = event {
-            fail(.failed, context: context)
-        } else {
-            context.fireUserInboundEventTriggered(event)
-        }
-    }
-
-    func errorCaught(context: ChannelHandlerContext, error: any Error) {
-        if isDone {
-            context.fireErrorCaught(error)
-        } else {
-            fail(.failed, context: context)
-        }
-    }
-
-    func channelInactive(context: ChannelHandlerContext) {
-        if isDone {
-            context.fireChannelInactive()
-        } else {
-            fail(.failed, context: context)
         }
     }
 }

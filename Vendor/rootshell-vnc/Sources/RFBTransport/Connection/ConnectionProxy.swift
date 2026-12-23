@@ -5,16 +5,16 @@ import NIOTransportServices
 
 /// Proxy configuration for a connection, overriding the system proxy settings.
 ///
-/// Target hostnames are sent directly to the proxy for remote DNS resolution.
-/// Direct failover is disabled: if the proxy fails, the connection fails
-/// instead of falling back to a direct connection.
+/// The name of the computer goes to the proxy and is looked up there. If the proxy fails, so does the connection: it is never made
+/// directly instead.
 ///
 /// `localhost`, subdomains of `.localhost`, and loopback IP addresses always
 /// bypass the proxy and connect directly, since they refer to this device
 /// rather than the proxy's host.
 public struct ConnectionProxy: Sendable, Equatable {
     public enum Kind: String, Sendable, Equatable, CaseIterable {
-        /// An HTTP proxy that is asked to `CONNECT`.
+        /// An HTTP CONNECT proxy. Only HTTP Basic authentication is supported;
+        /// proxies requiring Digest or NTLM fail with ``ConnectionProxyError/signInFailed``.
         case httpConnect
         /// A SOCKS proxy, version 5.
         case socks5
@@ -68,45 +68,27 @@ public struct ConnectionProxy: Sendable, Equatable {
     ) async throws -> Output {
         let host = Self.unbracketed(host)
         let isDirect = Self.isThisDevice(host)
-        if !isDirect { try check(host) }
-        let kind = kind
         let refusal = ConnectionRefusalHandler { error in
             isDirect
                 ? error == .posix(.ECONNREFUSED)
-                : ConnectionProxyError(waiting: error, through: kind) != nil
+                : ConnectionProxyError(waiting: error) != nil
         }
-        let handshake: SOCKSHandshakeHandler? = !isDirect && kind == .socks5
-            ? SOCKSHandshakeHandler(
-                SOCKSHandshake(
-                    host: host, port: port, username: username, password: password),
-                deadline: .now() + timeout)
-            : nil
-
-        let endpoint: NWEndpoint
-        if isDirect {
-            endpoint = .hostPort(
-                host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port) ?? .any)
-        } else {
-            endpoint = switch kind {
-            case .httpConnect: Self.connectEndpoint(host: host, port: port)
-            case .socks5: self.endpoint
-            }
-        }
+        let handshake = isDirect
+            ? nil
+            : ProxyHandshakeHandler(
+                try handshake(toHost: host, port: port), deadline: .now() + timeout)
+        let endpoint = isDirect
+            ? Self.endpoint(host: host, port: port)
+            : Self.endpoint(host: self.host, port: self.port)
 
         do {
             let output = try await bootstrap
                 .connectTimeout(timeout)
                 .configureNWParameters { parameters in
                     configureParameters(parameters)
-                    guard !isDirect else { return }
-                    switch kind {
-                    case .httpConnect:
-                        apply(to: parameters)
-                    case .socks5:
-                        // Connect directly to the SOCKS5 proxy without routing through any
-                        // system-configured proxy.
-                        parameters.preferNoProxies = true
-                    }
+                    // This is the proxy to go through, not another one the
+                    // system is set to use on the way to it.
+                    if !isDirect { parameters.preferNoProxies = true }
                 }
                 .connect(endpoint: endpoint) { channel in
                     channel.eventLoop.makeCompletedFuture {
@@ -124,7 +106,7 @@ public struct ConnectionProxy: Sendable, Equatable {
             throw error
         } catch {
             if isDirect { throw refusal.wasRefused ? NWError.posix(.ECONNREFUSED) : error }
-            throw ConnectionProxyError(error, waiting: refusal.lastError, through: kind)
+            throw ConnectionProxyError(error, waiting: refusal.lastError)
         }
     }
 
@@ -143,52 +125,60 @@ public struct ConnectionProxy: Sendable, Equatable {
         }
     }
 
-    /// Validates the target host and credentials before dialing the proxy.
-    private func check(_ host: String) throws {
-        // IPv6 zone IDs identify a local network interface and are meaningless to a proxy.
-        if let zone = host.firstIndex(of: "%"), IPv6Address(String(host[..<zone])) != nil {
+    /// Builds the proxy handshake for `host` and `port`.
+    /// Throws ``ConnectionProxyError/invalidRequest`` if the host or credentials
+    /// cannot be encoded for the selected proxy protocol.
+    private func handshake(toHost host: String, port: UInt16) throws -> any ProxyHandshake {
+        let host = try Self.requestHost(for: host)
+        switch kind {
+        case .httpConnect:
+            // HTTP Basic auth separates username and password with the first colon.
+            guard username?.contains(":") != true else {
+                throw ConnectionProxyError.invalidRequest
+            }
+            return HTTPConnectHandshake(
+                host: host, port: port, username: username, password: password)
+        case .socks5:
+            // SOCKS5 encodes host, username, and password lengths as a single byte (max 255).
+            guard [host, username ?? "", password ?? ""].allSatisfy({ $0.utf8.count <= 255 }) else {
+                throw ConnectionProxyError.invalidRequest
+            }
+            return SOCKSHandshake(
+                host: host, port: port, username: username, password: password)
+        }
+    }
+
+    /// Validates and normalizes `host` for a proxy request, returning an IP
+    /// address or a Punycode-encoded ASCII hostname free of request delimiters.
+    static func requestHost(for host: String) throws -> String {
+        guard host.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value != 0x7f }) else {
             throw ConnectionProxyError.invalidRequest
         }
-        guard !host.isEmpty else { throw ConnectionProxyError.invalidRequest }
-        // SOCKS5 length-prefixes hostnames, usernames, and passwords with a single byte.
-        if kind == .socks5,
-           [host, username ?? "", password ?? ""].contains(where: { $0.utf8.count > 255 }) {
-            throw ConnectionProxyError.invalidRequest
+        if case .name = NWEndpoint.Host(host) {
+            var name = host
+            if !host.utf8.allSatisfy({ $0 < 0x80 }) {
+                // Convert internationalized hostnames to Punycode (`xn--...`).
+                // Invalid labels fall back to percent-encoding and are rejected below.
+                var components = URLComponents()
+                components.host = host
+                name = components.encodedHost ?? ""
+            }
+            // IPv6 addresses with an unknown zone ID parse as `.name` in
+            // Network.framework and are rejected here because of `%`.
+            guard !name.isEmpty,
+                  name.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7f }),
+                  !name.contains(where: { ":/?#@[]%\\".contains($0) })
+            else { throw ConnectionProxyError.invalidRequest }
+            return name
         }
+        // Zone IDs identify a local network interface and are not meaningful to the proxy.
+        guard !host.contains("%") else { throw ConnectionProxyError.invalidRequest }
+        return host
     }
 
-    /// Configures `parameters` to route connections through this HTTP CONNECT proxy.
-    ///
-    /// Network.framework handles HTTP CONNECT proxies reliably. It is not used
-    /// for SOCKS5 because on macOS 27.3 it drops the target server's initial
-    /// bytes when they arrive in the same read as the SOCKS5 reply.
-    func apply(to parameters: NWParameters) {
-        var configuration = ProxyConfiguration(httpCONNECTProxy: endpoint)
-        if let username, !username.isEmpty {
-            configuration.applyCredential(username: username, password: password ?? "")
-        }
-        configuration.allowFailover = false
-        let context = NWParameters.PrivacyContext(description: "Connection proxy")
-        context.proxyConfigurations = [configuration]
-        parameters.setPrivacyContext(context)
-    }
-
-    /// Returns the target `NWEndpoint` to dial through an HTTP CONNECT proxy.
-    ///
-    /// Network.framework omits brackets around IPv6 addresses in `CONNECT`
-    /// requests (sending `CONNECT 2001:db8::1:5900`). Passing a bracketed
-    /// hostname string (`NWEndpoint.Host.name`) forces it to emit
-    /// `CONNECT [2001:db8::1]:5900` verbatim.
-    private static func connectEndpoint(host: String, port: UInt16) -> NWEndpoint {
+    private static func endpoint(host: String, port: UInt16) -> NWEndpoint {
         .hostPort(
-            host: IPv6Address(host) != nil ? .name("[\(host)]", nil) : NWEndpoint.Host(host),
-            port: NWEndpoint.Port(rawValue: port) ?? .any)
-    }
-
-    /// The proxy itself.
-    private var endpoint: NWEndpoint {
-        .hostPort(
-            host: NWEndpoint.Host(Self.unbracketed(host)),
+            host: NWEndpoint.Host(unbracketed(host)),
             port: NWEndpoint.Port(rawValue: port) ?? .any)
     }
 
@@ -216,21 +206,7 @@ extension ConnectionProxy: CustomStringConvertible, CustomDebugStringConvertible
     }
 }
 
-/// Failure reasons for a connection made through a ``ConnectionProxy``,
-/// inferred from Network.framework errors.
-///
-/// SOCKS5 errors are parsed directly from the proxy's reply. For HTTP
-/// CONNECT proxies, Network.framework only surfaces its own error codes;
-/// observed mappings on macOS 27.3:
-///
-/// | What happens                               | Error        |
-/// |--------------------------------------------|--------------|
-/// | Nothing listens at the proxy's address     | ECONNREFUSED |
-/// | The proxy's name does not exist            | NoSuchRecord |
-/// | A sign-in is needed, or is wrong           | EAUTH        |
-/// | Refused, or the computer cannot be reached | ENOTCONN     |
-/// | The proxy hangs up without an answer       | EINVAL       |
-/// | The proxy does not answer                  | nothing      |
+/// Errors reported when establishing a connection through a ``ConnectionProxy``.
 public enum ConnectionProxyError: Error, Sendable, Equatable {
     /// The proxy itself refused the connection, or its name does not exist.
     case proxyUnreachable
@@ -242,9 +218,10 @@ public enum ConnectionProxyError: Error, Sendable, Equatable {
     /// Nobody answered in time. Whether that was the proxy or the computer
     /// behind it is not known.
     case timedOut
-    /// The request cannot be sent to the proxy: a username, password, or
-    /// hostname exceeds the 255-byte SOCKS5 limit, or the target is an IPv6
-    /// address with a local zone ID (such as `fe80::1%en0`).
+    /// The target host or credentials cannot be sent to the proxy: for example,
+    /// an invalid hostname, an IPv6 address with a local zone ID (such as
+    /// `fe80::1%en0`), an HTTP Basic username containing `:`, or a SOCKS5 host,
+    /// username, or password exceeding 255 UTF-8 bytes.
     case invalidRequest
     /// Any other failure, such as the proxy closing the connection
     /// unexpectedly, reporting an internal error, or sending a malformed reply.
@@ -252,17 +229,17 @@ public enum ConnectionProxyError: Error, Sendable, Equatable {
 
     /// Maps a failed connection error to a `ConnectionProxyError`.
     ///
-    /// - Parameter waiting: The last `WaitingForConnectivity` error observed
-    ///   before the connection was aborted or timed out, which is often more
-    ///   specific than the final cancellation or timeout error.
-    init(_ error: any Error, waiting: NWError?, through kind: ConnectionProxy.Kind) {
+    /// - Parameter waiting: The last thing the connection was said to be
+    ///   waiting for. It says more than the error of one that was given up
+    ///   because of it, or that ran out of time over it.
+    init(_ error: any Error, waiting: NWError?) {
         let ended: NWError? = switch error {
         case let error as NWError: error
         case let error as POSIXError: .posix(error.code)
         default: nil
         }
         for error in [waiting, ended].compactMap({ $0 }) {
-            if let known = Self(waiting: error, through: kind) {
+            if let known = Self(waiting: error) {
                 self = known
                 return
             }
@@ -280,28 +257,18 @@ public enum ConnectionProxyError: Error, Sendable, Equatable {
         }
     }
 
-    /// Maps a transient waiting-state error to a `ConnectionProxyError`, or
-    /// returns `nil` if the connection may still succeed.
+    /// Maps a terminal waiting-state error from Network.framework to a
+    /// ``ConnectionProxyError``, or returns `nil` if the connection may still succeed.
     ///
-    /// Network.framework does not fail a connection when a proxy rejects it;
-    /// instead it transitions to `.waiting` for a network change. Because
-    /// healthy connections can also enter `.waiting` briefly (for example,
-    /// `ENETDOWN` on an IPv6 address when no IPv6 route exists), only errors
-    /// known to be terminal are mapped here.
-    init?(waiting error: NWError, through kind: ConnectionProxy.Kind) {
+    /// Network.framework does not fail a refused connection immediately; it
+    /// enters the waiting state until the network changes. Transient waiting
+    /// errors return `nil` so only terminal errors abort the attempt.
+    init?(waiting error: NWError) {
         switch error {
-        case .posix(.ECONNREFUSED):
+        case .posix(.ECONNREFUSED), .dns(DNSServiceErrorType(kDNSServiceErr_NoSuchRecord)):
             self = .proxyUnreachable
-        case .posix(.EAUTH) where kind == .httpConnect:
-            self = .signInFailed
-        case .posix(.ENOTCONN) where kind == .httpConnect:
-            self = .computerUnreachable
-        case .posix(.EINVAL) where kind == .httpConnect:
-            self = .failed
         case .posix(.ETIMEDOUT):
             self = .timedOut
-        case .dns(DNSServiceErrorType(kDNSServiceErr_NoSuchRecord)):
-            self = .proxyUnreachable
         default:
             return nil
         }

@@ -843,8 +843,6 @@ private final class SendableSSLHandler: @unchecked Sendable {
 /// connect timeout before reporting anything. This closes the channel as soon
 /// as the refusal arrives and remembers why, which lets `connect()` move on
 /// to its next attempt at once and name the reason if they all fail.
-///
-/// HTTP proxy rejections are also reported as `.waiting` and aborted here.
 final class ConnectionRefusalHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias InboundIn = ByteBuffer
 

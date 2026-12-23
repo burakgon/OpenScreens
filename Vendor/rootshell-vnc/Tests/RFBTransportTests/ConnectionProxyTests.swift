@@ -137,6 +137,83 @@ final class ConnectionProxyTests: XCTestCase {
         }
     }
 
+    func testAnHTTPAnswerThatArrivesInPartsIsPutTogether() async throws {
+        let greeting = Data("\r\n\r\nRFB 003.008\n".utf8)
+        let answers = [
+            "HTTP/1.0 200 OK\r\n\r\n",
+            "HTTP/1.1 204\r\nContent-Length: 5\r\nTransfer-Encoding: chunked\r\n\r\n",
+            "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early\r\nA: b\r\n\r\nHTTP/1.1 200 \r\n\r\n",
+        ]
+        for answer in answers {
+            for length in 1...(answer.utf8.count + greeting.count) {
+                let server = try FakeProxyServer(
+                    .connect(greeting: greeting), pieceLength: length, httpAnswer: answer)
+                defer { server.close() }
+                let connection = makeConnection(through: server, kind: .httpConnect)
+                try await connection.connect()
+                let said = try await connection.read(exactly: greeting.count)
+                XCTAssertEqual(said, greeting, "\(answer) \(length)")
+                try await connection.send(Data("hello".utf8))
+                let echo = try await connection.read(exactly: 5)
+                XCTAssertEqual(echo, Data("hello".utf8), "\(answer) \(length)")
+                await connection.close()
+            }
+        }
+    }
+
+    func testWhatAnHTTPProxyIsAsked() async throws {
+        let signIn = FakeProxyServer.SignIn(username: "j\u{f6}rg", password: "a:b")
+        for (host, target, credentials) in [
+            ("computer.invalid", "computer.invalid:5900", nil),
+            ("2001:db8::1", "[2001:db8::1]:5900", nil),
+            ("b\u{fc}cher.invalid", "xn--bcher-kva.invalid:5900", signIn),
+        ] {
+            let server = try FakeProxyServer(.connect(greeting: Data()), signIn: credentials)
+            defer { server.close() }
+            let connection = makeConnection(
+                to: host, through: server, kind: .httpConnect, signIn: credentials)
+            try await connection.connect()
+            let authorization = credentials == nil
+                ? "" : "Proxy-Authorization: Basic asO2cmc6YTpi\r\n"
+            XCTAssertEqual(server.requests, [
+                "CONNECT \(target) HTTP/1.1\r\nHost: \(target)\r\n\(authorization)\r\n",
+            ])
+            await connection.close()
+        }
+    }
+
+    /// Only loopback addresses bypass the proxy; other local interface addresses are proxied.
+    func testAnotherAddressOfThisDeviceIsAskedOfTheProxy() async throws {
+        guard let address = Self.networkAddress() else {
+            throw XCTSkip("This device has no other address")
+        }
+        for kind in kinds {
+            let server = try FakeProxyServer(.connect(greeting: Data()))
+            defer { server.close() }
+            let connection = makeConnection(to: address, through: server, kind: kind)
+            try await connection.connect()
+            XCTAssertEqual(server.targets, ["\(address):5900"], "\(kind)")
+            await connection.close()
+        }
+    }
+
+    private static func networkAddress() -> String? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return nil }
+        defer { freeifaddrs(list) }
+        for entry in sequence(first: list, next: { $0?.pointee.ifa_next }) {
+            guard let entry = entry?.pointee, let address = entry.ifa_addr,
+                  address.pointee.sa_family == sa_family_t(AF_INET),
+                  entry.ifa_flags & UInt32(IFF_LOOPBACK) == 0 else { continue }
+            var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(
+                address, socklen_t(address.pointee.sa_len), &name, socklen_t(name.count),
+                nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            return String(cString: name)
+        }
+        return nil
+    }
+
     func testAnIPv4AddressIsSentToASOCKSProxyAsOne() async throws {
         let server = try FakeProxyServer(.connect(greeting: Data()))
         defer { server.close() }
@@ -235,6 +312,63 @@ final class ConnectionProxyTests: XCTestCase {
 
     // MARK: Failing
 
+    /// Rejects hostnames and usernames containing characters that could inject
+    /// HTTP headers or alter the request target.
+    func testNothingIsSlippedIntoTheRequest() async throws {
+        let server = try FakeProxyServer(.connect(greeting: Data()))
+        defer { server.close() }
+        for host in [
+            "", "a\r\nX: y", "a\nb", "a\rb", "a\0b", "a\tb", "a b", "a\u{7f}", "\u{e9} x",
+            "a:80", "a/b", "a@b", "a?b", "a#b", "a%41", "192.0.2.1\r\nX: y", "2001:db8::1\n",
+            "[2001:db8::1", "\u{e9}\u{3000}x", "\u{e9}..x", "fe80::1%nothing",
+        ] {
+            for kind in kinds {
+                let error = await failure(makeConnection(to: host, through: server, kind: kind))
+                XCTAssertEqual(error, .invalidRequest, "\(host.debugDescription) \(kind)")
+            }
+        }
+        let error = await failure(makeConnection(
+            through: server, kind: .httpConnect, signIn: .init(username: "a:b", password: "c")))
+        XCTAssertEqual(error, .invalidRequest)
+        XCTAssertEqual(server.connections, 0)
+    }
+
+    func testAnAnswerThatIsNotHTTPFailsAtOnce() async throws {
+        let filler = String(repeating: "x", count: HTTPConnectHandshake.maximumLength)
+        let interim = "HTTP/1.1 100 Continue\r\n\r\n"
+        let answers: [(String, ConnectionProxyError)] = [
+            ("\u{5}", .failed),
+            ("SSH-2.0-OpenSSH_9.9\r\n", .failed),
+            ("HTTP/2 200\r\n\r\n", .failed),
+            ("HTTP/1.2 200 OK\r\n\r\n", .failed),
+            ("HTTP/1.1  200 OK\r\n\r\n", .failed),
+            ("HTTP/1.1 20 OK\r\n\r\n", .failed),
+            ("HTTP/1.1 +20 OK\r\n\r\n", .failed),
+            ("HTTP/1.1\r\n\r\n", .failed),
+            ("\r\n", .failed),
+            ("HTTP/1.1 101 Switching Protocols\r\n\r\n", .failed),
+            // Unterminated headers, oversized header blocks, and excessive interim responses.
+            ("HTTP/1.1 200 OK\r\nA: " + filler, .failed),
+            ("HTTP/1.1 200 " + filler, .failed),
+            ("HTTP/1.1 200 OK\r\n" + String(repeating: "A: b\r\n", count: 20_000), .failed),
+            (String(repeating: interim, count: 4000), .failed),
+            // Error status lines without trailing headers or blank line.
+            ("HTTP/1.1 407 No\r\n", .signInFailed),
+            ("HTTP/1.0 407 No\r\nProxy-Authenticate: Digest realm=\"x\"\r\n\r\n", .signInFailed),
+            // Incomplete responses where the proxy stops sending.
+            ("HTTP/1.1 200 OK\r\n", .timedOut),
+            (interim, .timedOut),
+        ]
+        for (answer, expected) in answers {
+            let server = try FakeProxyServer(.say(Data(answer.utf8)))
+            defer { server.close() }
+            let error = await failure(makeConnection(
+                through: server, kind: .httpConnect, attempts: 1,
+                timeout: expected == .timedOut ? 1 : 10))
+            XCTAssertEqual(error, expected, answer.prefix(60).debugDescription)
+        }
+    }
+
     func testWhatAProxyCannotBeAskedIsNotAsked() async throws {
         let server = try FakeProxyServer(.connect(greeting: Data()))
         defer { server.close() }
@@ -303,14 +437,16 @@ final class ConnectionProxyTests: XCTestCase {
         }
     }
 
-    /// Credentials are not sent when the proxy does not request authentication.
-    func testASignInIsNotSentToAProxyThatWantsNone() async throws {
-        for kind in kinds {
+    /// SOCKS5 negotiates authentication before credentials are sent, whereas
+    /// HTTP CONNECT sends Basic credentials preemptively and still succeeds
+    /// when the proxy does not require authentication.
+    func testAProxyThatWantsNoSignInConnectsWithOneToo() async throws {
+        for (kind, sent) in [(ConnectionProxy.Kind.httpConnect, [signIn]), (.socks5, [])] {
             let server = try FakeProxyServer(.connect(greeting: Data()))
             defer { server.close() }
             let connection = makeConnection(through: server, kind: kind, signIn: signIn)
             try await connection.connect()
-            XCTAssertEqual(server.signIns, [], "\(kind)")
+            XCTAssertEqual(server.signIns, sent, "\(kind)")
             XCTAssertEqual(server.targets, ["computer.invalid:5900"], "\(kind)")
             await connection.close()
         }
@@ -318,12 +454,17 @@ final class ConnectionProxyTests: XCTestCase {
 
     func testAProxyThatTurnsTheConnectionDownSaysSoAtOnce() async throws {
         let clock = ContinuousClock()
-        for status in [403, 502, 503, 504] {
+        for (status, expected) in [
+            (403, ConnectionProxyError.computerUnreachable), (404, .computerUnreachable),
+            (500, .computerUnreachable), (502, .computerUnreachable),
+            (503, .computerUnreachable), (504, .computerUnreachable),
+            (302, .failed), (400, .failed), (405, .failed), (501, .failed),
+        ] {
             let server = try FakeProxyServer(.refuse(httpStatus: status))
             defer { server.close() }
             let start = clock.now
             let error = await failure(makeConnection(through: server, kind: .httpConnect))
-            XCTAssertEqual(error, .computerUnreachable, "\(status)")
+            XCTAssertEqual(error, expected, "\(status)")
             XCTAssertEqual(server.connections, 1, "\(status)")
             // One attempt alone would run for ten seconds.
             XCTAssertLessThan(clock.now - start, .seconds(8))
@@ -373,66 +514,22 @@ final class ConnectionProxyTests: XCTestCase {
         }
     }
 
-    /// Verifies that `apply(to:)` disables direct failover for HTTP proxies.
-    /// `connect()` bypasses `.localhost` directly, so this tests `apply(to:)`
-    /// on a raw `NWConnection` where Network.framework still routes `.localhost`
-    /// through the proxy.
-    func testNoConnectionIsMadeAroundTheProxy() async throws {
-        let computer = try FakeProxyServer(.staySilent)
-        let refusing = try FakeProxyServer(.refuse())
-        let gone = try FakeProxyServer(.hangUp)
-        gone.close()
-        defer {
-            computer.close()
-            refusing.close()
-        }
-        for server in [refusing, gone] {
-            let parameters = NWParameters.tcp
-            ConnectionProxy(kind: .httpConnect, host: "127.0.0.1", port: server.port)
-                .apply(to: parameters)
-            let connection = NWConnection(
-                host: "computer.localhost", port: NWEndpoint.Port(rawValue: computer.port)!,
-                using: parameters)
-            let settled = expectation(description: "It is made or turned down")
-            settled.assertForOverFulfill = false
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready:
-                    XCTFail("It connected")
-                    settled.fulfill()
-                case .waiting, .failed: settled.fulfill()
-                default: break
-                }
-            }
-            connection.start(queue: .global())
-            await fulfillment(of: [settled], timeout: 10)
-            connection.cancel()
-        }
-        XCTAssertEqual(refusing.targets, ["computer.localhost:\(computer.port)"])
-        XCTAssertEqual(computer.connections, 0)
-    }
-
     // MARK: What an error means
 
     func testWhatMayStillPassIsNotAFailureYet() {
-        for kind in kinds {
-            XCTAssertNil(ConnectionProxyError(waiting: .posix(.ENETDOWN), through: kind))
-        }
-        // SOCKS5 reports target errors in its own reply; ENOTCONN on the socket
-        // to the proxy is not a SOCKS5 target-unreachable error.
-        XCTAssertNil(ConnectionProxyError(waiting: .posix(.ENOTCONN), through: .socks5))
+        XCTAssertNil(ConnectionProxyError(waiting: .posix(.ENETDOWN)))
     }
 
     func testAProxyWhoseNameIsNotKnownIsNotReachable() {
         let noSuchRecord = NWError.dns(DNSServiceErrorType(kDNSServiceErr_NoSuchRecord))
         let noAnswer = NWError.dns(DNSServiceErrorType(kDNSServiceErr_Timeout))
         XCTAssertEqual(
-            ConnectionProxyError(waiting: noSuchRecord, through: .socks5), .proxyUnreachable)
+            ConnectionProxyError(waiting: noSuchRecord), .proxyUnreachable)
         // The network may only be coming up.
-        XCTAssertNil(ConnectionProxyError(waiting: noAnswer, through: .socks5))
+        XCTAssertNil(ConnectionProxyError(waiting: noAnswer))
         XCTAssertEqual(
             ConnectionProxyError(
-                ChannelError.connectTimeout(.seconds(10)), waiting: noAnswer, through: .socks5),
+                ChannelError.connectTimeout(.seconds(10)), waiting: noAnswer),
             .proxyUnreachable)
     }
 
