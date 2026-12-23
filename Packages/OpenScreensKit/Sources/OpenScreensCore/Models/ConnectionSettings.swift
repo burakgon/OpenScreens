@@ -965,3 +965,98 @@ public enum SSHAuthentication: String, Codable, CaseIterable, Identifiable, Send
         self = SSHAuthentication(rawValue: raw) ?? .password
     }
 }
+
+/// The proxy a computer is reached through. The password for it is kept in
+/// the keychain, see ``CredentialStore/Kind/proxy``.
+public struct ProxySettings: Codable, Hashable, Sendable {
+    // The kind as it was written. One from a newer version is saved again as
+    // it was read, so that it still means the same to that version.
+    private var rawKind: String
+    public var kind: ProxyKind {
+        get { ProxyKind(rawValue: rawKind) ?? .unsupported }
+        set { if newValue != kind { rawKind = newValue.rawValue } }
+    }
+    public var host: String
+    /// Nil means the usual port for the ``kind``. See ``effectivePort``.
+    public var port: Int?
+    /// Empty means the proxy does not ask for a sign-in.
+    public var username: String
+
+    public init(
+        kind: ProxyKind = .off,
+        host: String = "",
+        port: Int? = nil,
+        username: String = ""
+    ) {
+        self.rawKind = kind.rawValue
+        self.host = host
+        self.port = port
+        self.username = username
+    }
+
+    /// Whether a proxy was asked for. That is also so for one this version
+    /// cannot use: such a computer must not be connected to directly.
+    public var isEnabled: Bool { kind != .off }
+
+    /// ``host`` without the space around it.
+    public var trimmedHost: String {
+        host.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// The port to connect to: the one that was set, or the usual one for
+    /// the ``kind``. Nil when neither is known.
+    public var effectivePort: Int? { port ?? kind.defaultPort }
+
+    /// Whether this names a proxy that can be connected through. When
+    /// ``isEnabled`` is set and this is not, a connection has to be refused.
+    public var isValid: Bool {
+        guard ProxyKind.allCases.contains(kind), isEnabled, !trimmedHost.isEmpty,
+              let effectivePort else { return false }
+        return (1...65535).contains(effectivePort)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case rawKind = "kind"
+        case host, port, username
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rawKind = try c.decodeIfPresent(String.self, forKey: .rawKind) ?? ProxyKind.off.rawValue
+        host = try c.decodeIfPresent(String.self, forKey: .host) ?? ""
+        port = try c.decodeIfPresent(Int.self, forKey: .port)
+        username = try c.decodeIfPresent(String.self, forKey: .username) ?? ""
+    }
+}
+
+public enum ProxyKind: String, CaseIterable, Identifiable, Sendable {
+    case off
+    case http
+    case socks5
+    /// A kind only a newer version knows. It is not taken for ``off``, which
+    /// would connect directly when a proxy was asked for.
+    case unsupported
+
+    /// The kinds to choose from, which leaves out ``unsupported``.
+    public static let allCases: [ProxyKind] = [.off, .http, .socks5]
+
+    public var id: Self { self }
+
+    public var title: String {
+        switch self {
+        case .off: String(localized: "Off")
+        case .http: "HTTP CONNECT"
+        case .socks5: "SOCKS5"
+        case .unsupported: String(localized: "Not Supported")
+        }
+    }
+
+    /// The port such a proxy usually listens on.
+    public var defaultPort: Int? {
+        switch self {
+        case .http: 8080
+        case .socks5: 1080
+        case .off, .unsupported: nil
+        }
+    }
+}

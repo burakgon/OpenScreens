@@ -190,7 +190,15 @@ extension Computer {
                 swap(&winner, &other)
             }
         }
-        if winner.settings.fillGaps(from: other.settings) {
+        var filled = winner.settings.fillGaps(from: other.settings)
+        // Every change has a date of its own. Of two copies with the same
+        // one, the copy without a proxy is from a version that knows none,
+        // and must not have the computer connected to directly.
+        if a.modifiedAt == b.modifiedAt, winner.proxy == ProxySettings(), other.proxy != ProxySettings() {
+            winner.proxy = other.proxy
+            filled = true
+        }
+        if filled {
             winner.modifiedAt = winner.modifiedAt.nextMoment
         }
         let cleared = [a.connectionsClearedAt, b.connectionsClearedAt].compactMap(\.self).max()

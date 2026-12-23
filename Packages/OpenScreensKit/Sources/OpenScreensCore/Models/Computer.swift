@@ -24,6 +24,7 @@ public struct Computer: Identifiable, Codable, Hashable, Sendable {
     public var notes: String
     public var settings: ConnectionSettings
     public var ssh: SSHSettings
+    public var proxy: ProxySettings
     /// Hardware address used for Wake-on-LAN, when known.
     public var macAddress: String?
     public var origin: ComputerOrigin
@@ -61,6 +62,7 @@ public struct Computer: Identifiable, Codable, Hashable, Sendable {
         notes: String = "",
         settings: ConnectionSettings = ConnectionSettings(),
         ssh: SSHSettings = SSHSettings(),
+        proxy: ProxySettings = ProxySettings(),
         macAddress: String? = nil,
         origin: ComputerOrigin = .manual,
         createdAt: Date = .now,
@@ -83,6 +85,7 @@ public struct Computer: Identifiable, Codable, Hashable, Sendable {
         self.notes = notes
         self.settings = settings
         self.ssh = ssh
+        self.proxy = proxy
         self.macAddress = macAddress
         self.origin = origin
         self.createdAt = createdAt
@@ -132,6 +135,7 @@ public struct Computer: Identifiable, Codable, Hashable, Sendable {
         settings = try c.decodeIfPresent(ConnectionSettings.self, forKey: .settings)
             ?? ConnectionSettings()
         ssh = try c.decodeIfPresent(SSHSettings.self, forKey: .ssh) ?? SSHSettings()
+        proxy = try c.decodeIfPresent(ProxySettings.self, forKey: .proxy) ?? ProxySettings()
         macAddress = try c.decodeIfPresent(String.self, forKey: .macAddress)
         origin = try c.decodeIfPresent(ComputerOrigin.self, forKey: .origin) ?? .manual
         // A record without a modification date is one nobody vouches for:
@@ -146,13 +150,14 @@ public struct Computer: Identifiable, Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, host, port, username, kind, remoteProtocol, groupID, isFavorite, tags, tint
-        case notes, settings, ssh, macAddress, origin, createdAt, modifiedAt, lastConnectedAt
+        case notes, settings, ssh, proxy, macAddress, origin, createdAt, modifiedAt, lastConnectedAt
         case connectionsClearedAt, sortIndex
     }
 
-    /// Written as before, with the protocol only when it is not VNC: a
-    /// computer that has not changed reads back the same to a version that
-    /// does not know the field, and its record is the same bytes as before.
+    /// Written as before, with the protocol only when it is not VNC and the
+    /// proxy only when it is not the default: a computer that has not changed
+    /// reads back the same to a version that does not know the field, and its
+    /// record is the same bytes as before.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
@@ -169,6 +174,7 @@ public struct Computer: Identifiable, Codable, Hashable, Sendable {
         try c.encode(notes, forKey: .notes)
         try c.encode(settings, forKey: .settings)
         try c.encode(ssh, forKey: .ssh)
+        if proxy != ProxySettings() { try c.encode(proxy, forKey: .proxy) }
         try c.encodeIfPresent(macAddress, forKey: .macAddress)
         try c.encode(origin, forKey: .origin)
         try c.encode(createdAt, forKey: .createdAt)

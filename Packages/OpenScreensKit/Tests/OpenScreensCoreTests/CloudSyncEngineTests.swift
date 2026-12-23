@@ -372,7 +372,9 @@ struct CloudSyncEngineTests {
             Computer(name: "Studio", host: "studio.local", username: "me"))
         try credentials.setPassword("correct horse battery staple", for: studio.id)
         try credentials.setPassword("tunnel-secret", for: studio.id, kind: .ssh)
+        try credentials.setPassword("proxy-secret", for: studio.id, kind: .proxy)
         device.library.update(studio.id) {
+            $0.proxy = ProxySettings(kind: .http, host: "proxy.example", username: "me")
             $0.ssh = SSHSettings(isEnabled: true, username: "tunnel", authentication: .password)
         }
         device.engine.syncNow()
@@ -391,6 +393,7 @@ struct CloudSyncEngineTests {
             let text = String(decoding: value, as: UTF8.self)
             #expect(!text.contains("correct horse"), "\(key)")
             #expect(!text.contains("tunnel-secret"), "\(key)")
+            #expect(!text.contains("proxy-secret"), "\(key)")
             let json = try JSONSerialization.jsonObject(with: value, options: [.fragmentsAllowed])
             let names = fieldNames(in: json).map { $0.lowercased() }
             #expect(!names.contains("password"), "\(key)")
