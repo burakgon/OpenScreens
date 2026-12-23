@@ -92,6 +92,8 @@ struct SessionThroughProxyTests {
         session.start()
 
         #expect(await outcome(of: session) == .failed(ConnectionProxyError.signInFailed.message()))
+        // The proxy responded, ruling out missing local network permission.
+        #expect(!session.mayLackLocalNetwork)
         #expect(proxy.signIns.last?.password == "wrong")
         #expect(!server.events.contains(.connected))
     }
@@ -106,6 +108,8 @@ struct SessionThroughProxyTests {
         session.start()
 
         #expect(await outcome(of: session) == .failed(ConnectionProxyError.proxyUnreachable.message()))
+        // The connection was actively refused, ruling out missing local network permission.
+        #expect(!session.mayLackLocalNetwork)
     }
 
     /// Even when the target computer is directly reachable, invalid or

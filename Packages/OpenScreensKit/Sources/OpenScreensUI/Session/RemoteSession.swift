@@ -912,6 +912,13 @@ public final class RemoteSession: Identifiable {
         error.message(connectingTo: computer.ssh.isEnabled ? .sshServer : .computer)
     }
 
+    /// Whether a connection failure might be caused by missing local network
+    /// permission. When using a proxy, only a timeout qualifies, because any
+    /// other error means the proxy responded or actively refused the connection.
+    var mayLackLocalNetwork: Bool {
+        !computer.proxy.isEnabled || engine.lastProxyError == .timedOut
+    }
+
     /// Returns whether the engine's current transport matches the computer's
     /// proxy settings, refreshing the active proxy handle with any updated
     /// proxy credentials.
