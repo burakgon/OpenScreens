@@ -190,7 +190,7 @@ extension Computer {
                 swap(&winner, &other)
             }
         }
-        if winner.settings.fillGaps(from: other.settings) {
+        if winner.fillGaps(from: other) {
             winner.modifiedAt = winner.modifiedAt.nextMoment
         }
         let cleared = [a.connectionsClearedAt, b.connectionsClearedAt].compactMap(\.self).max()

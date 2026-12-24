@@ -28,6 +28,9 @@ struct ComputerEditor: View {
     @State private var passwordEdited = false
     @State private var sshPassword = ""
     @State private var sshPasswordEdited = false
+    @State private var proxy: ProxyDraft
+    @State private var proxyPassword = ""
+    @State private var proxyPasswordEdited = false
     @State private var tagsText: String
     /// The folders of this device it may use, once they have been looked up.
     @State private var folders: [SharedFolder] = []
@@ -36,6 +39,7 @@ struct ComputerEditor: View {
         isNew = request.isNew
         _draft = State(initialValue: request.computer)
         _portText = State(initialValue: String(request.computer.port))
+        _proxy = State(initialValue: ProxyDraft(request.computer.proxy))
         _tagsText = State(initialValue: request.computer.tags.joined(separator: ", "))
     }
 
@@ -46,7 +50,7 @@ struct ComputerEditor: View {
     }
 
     private var canSave: Bool {
-        !draft.host.trimmingCharacters(in: .whitespaces).isEmpty && parsedPort != nil
+        !draft.host.trimmingCharacters(in: .whitespaces).isEmpty && parsedPort != nil && proxy.result != nil
     }
 
     var body: some View {
@@ -57,6 +61,7 @@ struct ComputerEditor: View {
                 ConnectionSettingsForm(
                     settings: $draft.settings, kind: draft.kind, remoteProtocol: draft.remoteProtocol, folders: $folders)
                 tunnelSection
+                proxySection
                 organizeSection
             }
             .formStyle(.grouped)
@@ -219,6 +224,59 @@ struct ComputerEditor: View {
         }
     }
 
+    private var proxySection: some View {
+        Section {
+            Picker("Connect Through a Proxy", selection: $proxy.settings.kind) {
+                ForEach(ProxyKind.allCases) { kind in
+                    Text(kind.title).tag(kind)
+                }
+                // Shown only to represent a proxy kind saved by a newer version.
+                if proxy.settings.kind == .unsupported {
+                    Text(ProxyKind.unsupported.title).tag(ProxyKind.unsupported)
+                }
+            }
+            if proxy.hasFields {
+                TextField("Proxy Address", text: $proxy.settings.host, prompt: Text("Host name or IP address"))
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    #endif
+                TextField(
+                    "Proxy Port",
+                    text: $proxy.portText,
+                    prompt: Text(verbatim: proxy.settings.kind.defaultPort.map(String.init) ?? ""))
+                    #if os(iOS)
+                    .keyboardType(.numberPad)
+                    #endif
+                TextField("Proxy User Name", text: $proxy.settings.username, prompt: Text("Optional"))
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
+                SecureField(
+                    "Proxy Password",
+                    text: Binding(
+                        get: { proxyPassword },
+                        set: {
+                            proxyPassword = $0
+                            proxyPasswordEdited = true
+                        }),
+                    prompt: Text(storedPasswordPrompt(kind: .proxy)))
+            }
+        } header: {
+            Text("Proxy")
+        } footer: {
+            VStack(alignment: .leading, spacing: 4) {
+                if proxy.hasFields, !proxy.isPortValid {
+                    Text("The port must be a number between 1 and 65535.")
+                        .foregroundStyle(.orange)
+                }
+                Text("Routes screen sharing and file transfers through the proxy. When Connect Through SSH is enabled, the SSH connection goes through the proxy instead. High Performance mode is not supported over a proxy.")
+            }
+        }
+    }
+
     /// The computer's group, shown as "None" when it names a group that is
     /// not in the library. The reference itself is only changed by choosing.
     private var groupSelection: Binding<UUID?> {
@@ -314,10 +372,11 @@ struct ComputerEditor: View {
     // MARK: - Saving
 
     private func save() {
-        guard let port = parsedPort else { return }
+        guard let port = parsedPort, let proxySettings = proxy.result else { return }
         draft.host = draft.host.trimmingCharacters(in: .whitespaces)
         draft.name = draft.name.trimmingCharacters(in: .whitespaces)
         draft.port = port
+        draft.proxy = proxySettings
         draft.tags = Computer.tags(from: tagsText)
 
         let saved: Computer
@@ -334,6 +393,9 @@ struct ComputerEditor: View {
         }
         if sshPasswordEdited {
             try? model.credentials.setPassword(sshPassword, for: saved.id, kind: .ssh)
+        }
+        if proxyPasswordEdited {
+            try? model.credentials.setPassword(proxyPassword, for: saved.id, kind: .proxy)
         }
         dismiss()
     }

@@ -3,6 +3,19 @@
 Notable changes to OpenScreens. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **Connect through a proxy.** On Mac, iPhone, and iPad, a computer's settings
+  now include a Proxy section for HTTP CONNECT, HTTPS CONNECT, or SOCKS5
+  proxies, with optional username and password authentication. The proxy
+  carries VNC, Remote Desktop, SSH tunnels, and the Files window; connections
+  that cannot use the proxy fail rather than falling back to a direct
+  connection. High Performance mode is unavailable over a proxy, so sessions
+  use Standard mode. HTTPS CONNECT requires a certificate trusted by your
+  device and encrypts traffic only to the proxy; HTTP CONNECT and SOCKS5 do
+  not encrypt traffic or proxy credentials. Enable Connect Through SSH to
+  encrypt the session. PAC files are not supported.
+
 ## 1.9.0
 
 - **A Windows PC's sound, and your voice there.** Over Remote Desktop, what

@@ -894,6 +894,7 @@ struct LibraryStoreTests {
             $0.settings.windowsSound = .off
             $0.settings.windowsMicrophone = true
             $0.settings.commandStandIn = .leftOption
+            $0.proxy = ProxySettings(kind: .http, host: "proxy.example")
         }
         let elsewhere = store.document
         try store.importBackup(backup, strategy: strategy)
@@ -906,6 +907,7 @@ struct LibraryStoreTests {
             #expect(settings.windowsSound == .thisDevice)
             #expect(!settings.windowsMicrophone)
             #expect(settings.commandStandIn == .off)
+            #expect(store.computer(studio.id)?.proxy == ProxySettings())
             #expect(store.groupTags(for: servers.id).isEmpty)
             // Nor does the copy another device still has bring it back.
             store.merge(elsewhere)

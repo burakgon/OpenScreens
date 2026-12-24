@@ -3,6 +3,7 @@ import Network
 import NIOCore
 import NIOSSH
 import NIOTransportServices
+import RFBTransport
 import Synchronization
 
 /// The part of a connection attempt that must be reachable from outside the
@@ -63,6 +64,12 @@ final class SSHConnectionAttempt: Sendable {
         let snapshot = state.withLock { $0 }
         if snapshot.isCancelled {
             return CancellationError()
+        }
+        // The SSH server was never reached, so any earlier recorded failure is
+        // a side effect of the proxy error and should not be attributed to the
+        // server.
+        if let error = error as? ConnectionProxyError {
+            return SSHError.proxyFailed(error)
         }
         if let failure = snapshot.failure {
             return failure

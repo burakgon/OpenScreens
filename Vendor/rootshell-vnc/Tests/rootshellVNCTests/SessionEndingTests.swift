@@ -168,6 +168,96 @@ final class SessionEndingTests: XCTestCase {
         await assertEventually { await server.isClosed }
     }
 
+    /// Verifies that the structured proxy error is preserved in lastProxyError,
+    /// not just its message string.
+    func testAFailureOfTheProxyIsKeptAsWhatItWas() async throws {
+        let session = VNCSession(configuration: VNCConfiguration(
+            videoQualityMode: .standard,
+            transportProvider: { _, _ in throw ConnectionProxyError.signInFailed }))
+        do {
+            try await session.connect(credentials: credentials)
+            XCTFail("It connected")
+        } catch {
+            guard case .connectionFailed = error as? VNCError else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(session.lastProxyError, .signInFailed)
+        XCTAssertNil(session.lastError)
+    }
+
+    /// Verifies that an unconnected transport from transportProvider is dialed
+    /// for both VNC and foreign session drivers.
+    func testAConnectionFromAProviderIsMadeForEitherProtocol() async throws {
+        for isForeign in [false, true] {
+            var configuration = VNCConfiguration(
+                videoQualityMode: .standard,
+                transportProvider: { host, port in
+                    // Nothing listens on port 1.
+                    TCPConnection(host: host, port: port, proxy: ConnectionProxy(
+                        kind: .httpConnect, host: "127.0.0.1", port: 1))
+                })
+            if isForeign { configuration.foreignSession = { DialOnlyDriver(context: $0) } }
+            let session = VNCSession(configuration: configuration)
+            do {
+                try await session.connect(credentials: VNCCredentials(
+                    host: "computer.invalid", port: 5900, password: ""))
+                XCTFail("It connected")
+            } catch {
+                XCTAssertEqual(session.lastProxyError, .proxyUnreachable, "\(error)")
+            }
+        }
+    }
+
+    /// Another protocol, as far as opening its connection.
+    private final class DialOnlyDriver: ForeignSessionDriver {
+        let context: ForeignSessionContext
+        let handshake: TransportHandshakeInfo? = nil
+        let statistics: TransportStatistics? = nil
+
+        init(context: ForeignSessionContext) { self.context = context }
+
+        func start(emit _: @escaping @Sendable (SessionEvent) -> Void) async throws {
+            await (try context.openConnection()).close()
+        }
+
+        func send(_: [ClientInputEvent]) async throws {}
+        func scroll(_: AppleScrollEvent) async throws {}
+        func sendClipboard(_: ClipboardContent) async throws {}
+        func requestDesktopSize(width _: UInt16, height _: UInt16, scalePercent _: Int?) async throws {}
+        func updateApplied() async throws {}
+        func stop() async {}
+    }
+
+    func testAProxyThatStopsTakingTheSignInIsNotAskedAgain() async throws {
+        try await assertNotAskedAgain(after: .signInFailed)
+    }
+
+    func testAProxyWhoseCertificateIsNoLongerTrustedIsNotAskedAgain() async throws {
+        try await assertNotAskedAgain(after: .certificateNotTrusted)
+    }
+
+    private func assertNotAskedAgain(after failure: ConnectionProxyError) async throws {
+        let server = ScriptedServer()
+        let dialled = Dialled([server])
+        let session = VNCSession(configuration: VNCConfiguration(
+            videoQualityMode: .standard,
+            reconnectionPolicy: VNCReconnectionPolicy(
+                maximumAttempts: 3, initialDelay: 0.01, maximumDelay: 0.01),
+            transportProvider: { _, _ in
+                let next = dialled.next()
+                guard next === server else { throw failure }
+                return next
+            }))
+        try await session.connect(credentials: credentials)
+        await assertEventually { session.connectionState.isConnected }
+
+        await server.close()
+        await assertEventually { session.lastProxyError == failure }
+        await assertEventually {
+            if case .failed = session.connectionState { true } else { false }
+        }
+        XCTAssertEqual(dialled.servers.count, 2)
+    }
+
     /// Building an SSH tunnel takes a while, and can be given up meanwhile.
     func testATunnelThatIsReadyTooLateIsClosed() async throws {
         let server = ScriptedServer()

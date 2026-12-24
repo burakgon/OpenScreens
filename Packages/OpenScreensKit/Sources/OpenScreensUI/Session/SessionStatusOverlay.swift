@@ -58,6 +58,7 @@ struct SessionStatusOverlay: View {
                             ? String(localized: "Session Ended")
                             : String(localized: "Couldn't Connect"),
                         message: message,
+                        mayLackLocalNetwork: session.mayLackLocalNetwork,
                         onWake: session.canWake ? { session.wakeAndRetry() } : nil,
                         onRetry: { session.retry() },
                         onClose: onClose)
@@ -139,6 +140,7 @@ private struct FailureCard: View {
     let computer: Computer
     let title: String
     let message: String
+    let mayLackLocalNetwork: Bool
     /// Sends a Wake-on-LAN packet first, for computers with an address saved.
     var onWake: (() -> Void)?
     let onRetry: () -> Void
@@ -157,7 +159,7 @@ private struct FailureCard: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            if model.nearby.state == .denied {
+            if mayLackLocalNetwork, model.nearby.state == .denied {
                 // Looking for computers has found that the system keeps the
                 // app off the local network, which would explain this too:
                 // a computer on it never answers.

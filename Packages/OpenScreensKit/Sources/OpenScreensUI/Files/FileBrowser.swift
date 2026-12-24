@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import OpenScreensCore
+import RFBTransport
 
 /// The files of a remote computer, over SFTP.
 ///
@@ -188,11 +189,20 @@ public final class FileBrowser: Identifiable {
 
     public func start() {
         guard connectTask == nil, sftp == nil, !isClosed else { return }
+        // Validate proxy settings first so we do not prompt for credentials
+        // when the connection cannot proceed.
+        let proxy: ConnectionProxy?
+        do {
+            proxy = try computer.connectionProxy(credentials: credentials)
+        } catch {
+            phase = .failed(error.localizedDescription)
+            return
+        }
         switch identity() {
         case .needsSignIn(let username):
             phase = .signIn(SignInPrompt(message: nil, username: username))
         case .ready(let username, let credential):
-            connect(username: username, credential: credential)
+            connect(username: username, credential: credential, proxy: proxy)
         }
     }
 
@@ -207,7 +217,7 @@ public final class FileBrowser: Identifiable {
         hostKeyAnswer = nil
     }
 
-    private func connect(username: String, credential: SSHCredential) {
+    private func connect(username: String, credential: SSHCredential, proxy: ConnectionProxy?) {
         phase = .connecting
         let host = computer.host
         let port = port
@@ -218,7 +228,8 @@ public final class FileBrowser: Identifiable {
                     knownHosts: knownHosts,
                     hostKeyPolicy: { [weak self] challenge in
                         await self?.decide(challenge) ?? false
-                    })
+                    },
+                    proxy: proxy)
                 let sftp = try await client.openSFTP()
                 let home = try await sftp.homeDirectory()
                 guard let self, !self.isClosed else {

@@ -2,6 +2,7 @@
 
 import Foundation
 import RFBTestServer
+import RFBTransport
 import Testing
 @testable import OpenScreensCore
 @testable import OpenScreensUI
@@ -62,6 +63,60 @@ extension SSHTests.SSHIntegrationTests {
         session.retry()
         #expect(try await outcome(of: session) == .connected)
         #expect(screen.events.contains(.connected))
+    }
+
+    /// Routes the SSH tunnel through the proxy to the SSH server. Rejected
+    /// proxy credentials must fail the session rather than prompt for SSH
+    /// credentials.
+    @Test(arguments: [ProxyKind.http, .socks5])
+    func aSessionsTunnelGoesThroughTheProxy(kind: ProxyKind) async throws {
+        try await PrivateSSHServer.run { ssh in
+            try await Self.connectThroughProxy(kind, and: ssh)
+        }
+    }
+
+    @MainActor
+    private static func connectThroughProxy(_ kind: ProxyKind, and ssh: PrivateSSHServer) async throws {
+        let screen = RFBTestServer(image: try #require(DemoDesktop.testCard()))
+        let port = try await screen.start()
+        defer { screen.stop() }
+        let proxy = try ProxyTestServer(
+            .relay(toPort: ssh.port), signIn: .init(username: "me", password: "right"))
+        defer { proxy.close() }
+
+        let suite = FileManager.default.temporaryDirectory
+            .appending(path: "OpenScreensTests-\(UUID().uuidString)").path
+        let model = AppModel(
+            library: LibraryStore(fileURL: nil, backupsDirectory: nil),
+            settings: AppSettings(defaults: try #require(UserDefaults(suiteName: suite))),
+            credentials: CredentialStore(storage: InMemorySecretStorage()))
+        try model.knownHosts.trust(host: "computer.invalid", port: 2022, key: ssh.hostKey)
+        let key = try model.sshKeys.add(name: "Authorized", key: ssh.clientKey)
+
+        var computer = Computer(
+            name: "Test", host: "computer.invalid", port: Int(port), kind: .other,
+            settings: .defaults(for: .other))
+        computer.settings.quality = .highPerformance
+        computer.ssh = SSHSettings(
+            isEnabled: true, port: 2022, username: ssh.username,
+            authentication: .key, keyID: key.id)
+        computer.proxy = ProxySettings(kind: kind, host: "127.0.0.1", port: Int(proxy.port), username: "me")
+        let id = model.library.add(computer).id
+        try model.credentials.setPassword("wrong", for: id, kind: .proxy)
+        let session = model.sessions.open(try #require(model.library.computer(id)))
+        defer { model.sessions.close(session) }
+
+        session.start()
+        #expect(try await outcome(of: session)
+            == .failed(ConnectionProxyError.signInFailed.message(connectingTo: .sshServer)))
+        #expect(!screen.events.contains(.connected))
+
+        try model.credentials.setPassword("right", for: id, kind: .proxy)
+        session.retry()
+        #expect(try await outcome(of: session) == .connected)
+        #expect(Set(proxy.targets) == ["computer.invalid:2022"])
+        #expect(session.fallbackReason?.contains("SSH") == true)
+        #expect(!session.engine.configuration.requiresServerIdentity)
     }
 
     /// How an attempt to connect ends.

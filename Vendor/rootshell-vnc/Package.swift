@@ -78,6 +78,8 @@ let package = Package(
             dependencies: [
                 "RFBTransport", "RFBProtocol", .product(name: "BigInt", package: "BigInt"),
                 .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOTLS", package: "swift-nio"),
+                .product(name: "NIOTransportServices", package: "swift-nio-transport-services"),
             ],
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),

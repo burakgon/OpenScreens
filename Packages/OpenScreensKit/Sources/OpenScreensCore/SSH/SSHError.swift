@@ -2,6 +2,7 @@ import Foundation
 import Network
 import NIOCore
 import NIOSSH
+import RFBTransport
 
 /// Why an SSH connection could not be made, or stopped working.
 public enum SSHError: Error, Equatable, Sendable {
@@ -11,6 +12,9 @@ public enum SSHError: Error, Equatable, Sendable {
 
     /// The server did not answer in time.
     case timeout
+
+    /// The proxy connection failed before reaching the SSH server.
+    case proxyFailed(ConnectionProxyError)
 
     /// The host key policy declined the key the server presented.
     case hostKeyRejected(fingerprint: String)
@@ -55,6 +59,8 @@ extension SSHError: LocalizedError {
             String(localized: "Could not connect over SSH: \(reason)")
         case .timeout:
             String(localized: "The SSH server did not respond in time.")
+        case .proxyFailed(let error):
+            error.message(connectingTo: .sshServer)
         case .hostKeyRejected(let fingerprint):
             String(localized: "The SSH server's identity was not accepted (\(fingerprint)).")
         case .knownHostsUnreadable(let reason):
@@ -154,6 +160,8 @@ extension SSHError {
         switch error {
         case is SSHError, is CancellationError:
             return error
+        case let error as ConnectionProxyError:
+            return SSHError.proxyFailed(error)
         case ChannelError.connectTimeout:
             return SSHError.timeout
         case let error as NWError:

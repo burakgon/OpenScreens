@@ -1067,6 +1067,16 @@
         }
       }
     },
+    "Routes screen sharing and file transfers through the proxy. When Connect Through SSH is enabled, the SSH connection goes through the proxy instead. High Performance mode is not supported over a proxy." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕和文件都通过代理传输。打开“通过SSH连接”时，代理承载的是SSH连接。通过代理无法使用High Performance模式，因此连接会使用Standard模式。"
+          }
+        }
+      }
+    },
     "Carries the whole connection inside SSH. The computer needs Remote Login turned on. High Performance mode is not available through a tunnel, so the connection uses Standard." : {
       "localizations" : {
         "zh-Hans" : {
@@ -1373,6 +1383,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通过SSH连接"
+          }
+        }
+      }
+    },
+    "Connect Through a Proxy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过代理连接"
           }
         }
       }
@@ -3065,6 +3085,16 @@
         }
       }
     },
+    "High Performance is not available through a proxy." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过代理无法使用High Performance。"
+          }
+        }
+      }
+    },
     "High Performance is not available through an SSH tunnel." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4389,6 +4419,16 @@
         }
       }
     },
+    "Not Supported" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持"
+          }
+        }
+      }
+    },
     "Not checked yet." : {
       "localizations" : {
         "zh-Hans" : {
@@ -5305,6 +5345,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "协议"
+          }
+        }
+      }
+    },
+    "Proxy" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理"
+          }
+        }
+      }
+    },
+    "Proxy Address" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理地址"
+          }
+        }
+      }
+    },
+    "Proxy Password" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理密码"
+          }
+        }
+      }
+    },
+    "Proxy Port" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理端口"
+          }
+        }
+      }
+    },
+    "Proxy User Name" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理用户名"
           }
         }
       }
@@ -7625,6 +7715,26 @@
         }
       }
     },
+    "The connection through the proxy failed." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过代理的连接失败。"
+          }
+        }
+      }
+    },
+    "The connection through the proxy timed out." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通过代理的连接超时。"
+          }
+        }
+      }
+    },
     "The connection to the system's Bonjour service was closed." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7877,6 +7987,76 @@
         }
       }
     },
+    "The proxy cannot be used with this address, user name or password." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此地址、用户名或密码无法用于该代理。"
+          }
+        }
+      }
+    },
+    "The proxy could not be reached. Check its address and port." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法连接代理。请检查其地址和端口。"
+          }
+        }
+      }
+    },
+    "The proxy could not connect to the SSH server." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理无法连接到SSH服务器。"
+          }
+        }
+      }
+    },
+    "The proxy could not connect to the computer." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理无法连接到这台电脑。"
+          }
+        }
+      }
+    },
+    "The proxy did not accept the user name and password, or needs them to be set." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理不接受该用户名和密码，或者需要设置用户名和密码。"
+          }
+        }
+      }
+    },
+    "The proxy for this computer needs an address and a valid port." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑的代理需要填写地址和有效的端口。"
+          }
+        }
+      }
+    },
+    "The proxy's certificate is not trusted, or does not match its address." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "代理的证书不受信任，或者与其地址不匹配。"
+          }
+        }
+      }
+    },
     "The remote Mac did not confirm the change, so its display may still be visible to people nearby." : {
       "localizations" : {
         "zh-Hans" : {
@@ -7913,6 +8093,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法从钥匙串读取已保存的密码。%@"
+          }
+        }
+      }
+    },
+    "The saved proxy password could not be read from the keychain. %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法从钥匙串读取已保存的代理密码。%@"
           }
         }
       }
@@ -8403,6 +8593,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此更新修复了一个重要问题。"
+          }
+        }
+      }
+    },
+    "This version of OpenScreens does not support the kind of proxy set for this computer." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此版本的OpenScreens不支持为这台电脑设置的代理类型。"
           }
         }
       }

@@ -284,6 +284,8 @@ public struct CredentialStore: Sendable {
         case screenSharing = "vnc"
         /// The SSH account password used for the secure tunnel.
         case ssh
+        /// The password for the proxy a computer is reached through.
+        case proxy
     }
 
     private let storage: any SecretStorage
