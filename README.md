@@ -477,7 +477,9 @@ to the same Macs. What OpenScreens adds:
   while you work. Observe only. Lock the remote Mac when you disconnect.
 - **A Mac someone else is using** asks, as Apple's Screen Sharing does,
   whether to share their screen or log you in to a session of your own
-  beside theirs, which goes on undisturbed (in High Performance).
+  beside theirs, which goes on undisturbed (in High Performance). New in
+  1.11: over a bad network your session stays your own, or ends and says
+  why. It never turns into their screen by itself.
 - **Log in at the lock screen.** When a Mac is locked or at its login
   window, OpenScreens offers to type the password saved for it and press
   Return.
