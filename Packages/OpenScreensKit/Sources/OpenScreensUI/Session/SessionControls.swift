@@ -223,7 +223,7 @@ struct ShortcutMenuItems: View {
             session.send(shortcut)
         } label: {
             Label {
-                Text("\(shortcut.name)   \(shortcut.displayString(for: kind))")
+                Text(verbatim: shortcut.menuTitle(for: kind))
             } icon: {
                 Image(systemName: shortcut.symbolName)
             }

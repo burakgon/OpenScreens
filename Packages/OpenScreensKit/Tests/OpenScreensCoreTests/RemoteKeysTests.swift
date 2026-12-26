@@ -400,6 +400,24 @@ struct RemoteShortcutTests {
         #expect(try #require(linux.first { $0.name == "Ctrl+Alt+Del" }).displayString(for: .linux) == "Ctrl+Alt+Del")
     }
 
+    /// The Return key was a blue emoji in the key bar of an iPad.
+    @Test func noKeyIsDrawnAsAnEmoji() {
+        for key in SpecialKey.allCases {
+            let scalars = Array(key.glyph.unicodeScalars)
+            for (index, scalar) in scalars.enumerated() where scalar.properties.isEmoji && !scalar.isASCII {
+                #expect(scalars.indices.contains(index + 1) && scalars[index + 1] == "\u{FE0E}", "\(key)")
+            }
+        }
+    }
+
+    @Test func aMenuSaysKeysThatAreTheNameOnce() throws {
+        let linux = RemoteShortcut.builtIn(for: .linux)
+        let ctrlAltDel = try #require(linux.first { $0.name == "Ctrl+Alt+Del" })
+        #expect(ctrlAltDel.menuTitle(for: .linux) == "Ctrl+Alt+Del")
+        let terminal = try #require(linux.first { $0.name == "Terminal" })
+        #expect(terminal.menuTitle(for: .linux) == "Terminal   Ctrl+Alt+T")
+    }
+
     @Test func builtInPCShortcutsAreLiteralPCKeyCombinations() throws {
         // The PC catalogs are written in PC terms — `.control` is the Ctrl
         // key, `.command` the Windows key, exactly as `pcKeyString` labels
