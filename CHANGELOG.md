@@ -3,6 +3,50 @@
 Notable changes to OpenScreens. Versions follow
 [Semantic Versioning](https://semver.org).
 
+## 1.11.0
+
+- **The iPhone and iPad app comes to the App Store, with one thing to buy.**
+  It is free to download there, and all of it is free but one thing: High
+  Performance, the mode with a Mac's sound and its picture as video, runs
+  for 20 minutes a day in it. Then the session goes on in Standard, which has
+  no sound, shows the Mac's desktop in its own size instead of one that fits
+  the screen, and does not encrypt the picture, the clipboard and files you
+  send. A session of your own on a Mac somebody else is using ends instead,
+  since Standard would show their screen. OpenScreens Pro takes the limit away. It is
+  bought once, is no subscription, and is there on every iPhone and iPad
+  with the same Apple Account.
+  [Why, and what else changes](https://github.com/burakgon/OpenScreens#openscreens-pro).
+  <!-- only where Pro is sold -->
+- **Nothing is sold in the Mac app.** The iPhone and iPad app comes to the App
+  Store as a free download with
+  [one thing to buy in it](https://github.com/burakgon/OpenScreens#openscreens-pro).
+  The Mac app, the Linux app and an app built from the source have all of it
+  and no limit, as before.
+  <!-- not where Pro is sold -->
+- **The privacy policy has changed for whoever buys it.** The purchase is
+  recorded with RevenueCat, which keeps count of sales.
+  [The policy](https://github.com/burakgon/OpenScreens/blob/main/PRIVACY.md#if-you-buy-openscreens-pro)
+  says what is in that record. Nothing is sent about anybody who buys
+  nothing.
+  <!-- only where Pro is sold -->
+- **Your network is asked for when you look.** An iPhone or iPad asked
+  whether OpenScreens may find devices on the local network as soon as the
+  app was first opened. It now asks when Nearby is opened, or when you
+  connect to a computer there.
+- **Sound on iPhone and iPad.** The app lets go of the device's sound once
+  you have left it and nothing is playing. With Picture in Picture up the
+  sound goes on, and a session that connects again no longer takes it away
+  from the window.
+- **Your own session stays yours.** On a Mac somebody else is using, High
+  Performance gives you a session of your own. Over a network that did not
+  carry it, that could turn into Standard by itself, which shows the screen
+  of whoever is at the Mac. It stays as it is, or ends and says why.
+- **What you have open stays open.** On an iPhone or iPad, a text half
+  written in Type Text and files being copied in Browse Files were gone when
+  the session had to connect again.
+- **Said once.** In the shortcuts menu for Windows and Linux, Ctrl+Alt+Del
+  and Print Screen were written twice, as the name and as the keys.
+
 ## 1.10.0
 
 - **A computer to try it on.** Try the Demo Computer opens a small computer

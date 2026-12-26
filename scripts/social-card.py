@@ -36,7 +36,7 @@ CARD = """<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org
   <image xlink:href="{icon}" x="68" y="92" width="132" height="132"/>
   <text x="72" y="312" font-size="78" font-weight="700" fill="#ffffff" letter-spacing="-1.5">OpenScreens</text>
   <text x="74" y="364" font-size="26.5" font-weight="500" fill="#d0d7de">Remote desktop for Mac, iPhone and iPad.</text>
-  <text x="74" y="402" font-size="26.5" font-weight="500" fill="#d0d7de">Free and open source.</text>
+  <text x="74" y="402" font-size="26.5" font-weight="500" fill="#d0d7de">Open source.</text>
   <text x="74" y="486" font-size="21" fill="#8b949e">Macs in High Performance, with sound</text>
   <text x="74" y="516" font-size="21" fill="#8b949e">Windows over Remote Desktop</text>
   <text x="74" y="546" font-size="21" fill="#8b949e">Linux and Raspberry Pi over VNC</text>

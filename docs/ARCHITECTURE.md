@@ -209,6 +209,82 @@ version shows what it says about the releases since the one last seen.
 disk image with the project's update key, and `scripts/publish-mac.sh`
 attaches it to the release, where installed copies look for it.
 
+What only an app that sells OpenScreens Pro has something of is marked in the
+change log with `<!-- only where Pro is sold -->`, on a line of its own, and
+the others leave it out. That these sell nothing is marked
+`<!-- not where Pro is sold -->`: they say it, and the app that sells Pro does
+not. That one shows the releases from 1.11.0 on, the first in the App Store.
+
+## OpenScreens Pro
+
+Only the app from the App Store sells anything, and it sells one thing:
+High Performance without a daily limit. `ProModel` knows whether this build
+sells it, whether the person has it, and how to buy it. A build sells it
+when it was made with RevenueCat's public key, `REVENUECAT_API_KEY` in
+`Config/Signing.xcconfig`, which `scripts/release-ios.sh` insists on. Any
+other build has everything and never opens the store. Only its release notes
+mention Pro.
+
+`AppStoreProStore` is StoreKit's side. What the App Store has on the device
+decides, with or without a network. Where it has nothing to say, the answer
+it gave last stands, because its list comes up empty now and then for
+somebody who has bought it. What was bought where nobody pays, in TestFlight,
+counts while the app runs and is not kept: the App Store's app may be
+installed over the beta. RevenueCat keeps the books and decides nothing:
+`RevenueCatBooks` sends it the App Store's signed record of a purchase, once
+from each device, and hears of nobody who buys nothing.
+
+`HighPerformanceMeter` counts the High Performance on screen by the rule in
+`HighPerformanceAllowance`: 20 minutes a day. A window that is closed or
+hidden, a session that is paused and a locked device are not on screen;
+Picture in Picture is. When the day's runs out the meter waits for a purchase
+that is being made and asks the store once more, and then each session that
+is on screen goes on in Standard, on a new connection of the same session.
+One of the user's own on a Mac somebody else is using ends instead, because
+Standard has no such sessions and would show the other person's screen. For
+the same reason opening that computer again shows first what happened, and
+the engine does not leave such a session for Standard on a bad network.
+
+Pro is offered where it is of use, and seldom. `ProPage` is reached from
+Settings, from a line above the library's computers that says how much is
+left today, and from a session: its menu, the notice in the last minute, and
+the one that says that the session goes on in Standard. With five minutes left
+there is a notice too, which says so and offers nothing. The page opens by
+itself only over the library, once a session is closed that shows High
+Performance or would if there were any left, and only on a day of which half
+is used: whoever had a look has nothing to decide yet. `ProPrompt` has it do
+that twice at most, however it was opened, with a week in between. Putting one
+of the notices away that offer Pro counts as a no, and a no counts for a week
+as well. The page does not open without a price to show, or while a purchase
+is under way.
+`RatingPrompt` says when the App Store is asked to ask for a rating: after
+four days on which a session was of use, every four months at most, and not
+on a day with an offer in it.
+
+Pro, or another day, brings High Performance back: to an open session when it
+is bought or the app comes to the front, and not in the middle of things at
+midnight. Where whoever is at the Mac was asked to share their screen, it is
+left to the user to choose from the menu, because they would be asked again.
+The computer's own setting is never changed by any of this.
+
+A computer that went on in Standard by itself when it was last asked for High
+Performance, as a Mac with an Intel processor does, is left out of the limit:
+nobody is to be told there that it is why, or that Pro would help. A link says
+nothing of the computer behind it, and one that turns out to be no Mac is left
+out as well.
+
+`OPENSCREENS_PRO=free` in a debug build puts a stand-in store in the App
+Store's place, and `OPENSCREENS_PRO_LEFT` says how many seconds are left
+today. No test server has High Performance: with `OPENSCREENS_PRO_PRETENDS=1`
+a session that is set to it counts as having it. With
+`OPENSCREENS_PRO=appstore` it is StoreKit itself: `StoreUITests` buys, has a parent approve, gives back
+and restores with it, against the prices in `OpenScreensPro.storekit`.
+
+What the App Store says of the app, and what App Review is told, is in
+[`app-store/listing.yml`](app-store/listing.yml), and has to agree with the
+app. `scripts/app-store-listing.rb` holds it against Apple's limits and
+against what App Store Connect has, and sends it there.
+
 ## Typing
 
 A key press becomes a `KeyStroke`: what the key types on the local layout

@@ -58,7 +58,8 @@ would replace.
 ## What is by design
 
 Standard and Full Quality sessions with a Mac do not encrypt the picture, the
-clipboard or sound; only signing in and typing are protected. Sessions with a
+clipboard or files sent to it over Screen Sharing; only signing in and typing
+are protected. Sessions with a
 VNC server that uses a VNC password encrypt nothing. The app says so in its
 statistics overlay and the README says how to protect such sessions. Reports
 that these sessions can be watched on the network describe the protocol, not

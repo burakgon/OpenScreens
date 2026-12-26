@@ -4,7 +4,7 @@
 
 # OpenScreens
 
-**Remote desktop for Mac, iPhone and iPad. Free and open source.**
+**Open-source remote desktop for Mac, iPhone and iPad.**
 
 Control a Mac the way Apple's own Screen Sharing does, High Performance and sound included.<br>
 From an iPhone, an iPad or another Mac. Windows too, over Remote Desktop, and Linux over VNC.<br>
@@ -45,7 +45,9 @@ No account, no subscription, and nothing of this project's between you and your 
   [Where it is](#getting-started).
 - **High Performance, from a phone.** HEVC video at up to 60 frames a
   second, with the Mac's sound, on a desktop made for the screen in your
-  hand. Apple makes no Screen Sharing app for iPhone or iPad.
+  hand. Apple makes no Screen Sharing app for iPhone or iPad. In the app
+  from the App Store it runs for 20 minutes a day, and without a limit
+  with [Pro](#openscreens-pro).
 - **Smoother than Apple's own app.** Mac to Mac in Standard mode, 95 to 99%
   of the frames a Mac draws reach your screen, against 84 to 94% with
   Apple's Screen Sharing: [measured on the glass](#how-fast-it-is).
@@ -60,11 +62,13 @@ No account, no subscription, and nothing of this project's between you and your 
   desktop above the fold, a MacBook's keyboard and trackpad below it.
   [See it](#an-iphone-duo-stood-up-is-a-laptop).
 - **Nothing in between.** Open source under the GPL. No account, no
-  analytics, and no server of this project's. Tailscale, SSH tunnels and an
-  SFTP file browser are built in.
+  subscription, no tracking, and no server of this project's. Tailscale,
+  SSH tunnels and an SFTP file browser are built in.
 
 <p align="center">
-  <b>OpenScreens is free, and stays free.</b> If it is useful to you, the ★ Star button at the top of this page is how other people find it.<br>
+  <b>The Mac app and the Linux app are free and have no limit.</b> So is the iPhone and iPad app, if you build it yourself.<br>
+  The one that is coming to the App Store is a free download, with High Performance for 20 minutes a day and <a href="#openscreens-pro">one thing to buy, once</a>, that takes that limit away. No subscription.<br>
+  If OpenScreens is useful to you, the ★ Star button at the top of this page is how other people find it.<br>
   Made by <a href="https://github.com/burakgon">Burak Goncu</a>. Follow on
   <a href="https://github.com/burakgon"><b>GitHub</b></a> ·
   <a href="https://x.com/bgnceo"><b>X</b></a> ·
@@ -77,7 +81,7 @@ No account, no subscription, and nothing of this project's between you and your 
 | Runs on | How to get it |
 |---|---|
 | **Mac**<br><sub>macOS 15 or later</sub> | **[Download the disk image](https://github.com/burakgon/OpenScreens/releases/latest)**, open it and drag OpenScreens to Applications. Signed with a Developer ID and notarised by Apple. |
-| **iPhone&nbsp;and&nbsp;iPad**<br><sub>iOS and iPadOS 26 or later</sub> | Not on the App Store yet. Until the TestFlight beta opens, [build it yourself](#building-from-source), which needs a Mac with Xcode and nothing else. One app for iPhone, iPad and the folding iPhone Duo. |
+| **iPhone&nbsp;and&nbsp;iPad**<br><sub>iOS and iPadOS 26 or later</sub> | Coming to the App Store with version 1.11.0: a free download, with [one thing to buy](#openscreens-pro). One app for iPhone, iPad and the folding iPhone Duo. You can also [build it yourself](#on-your-own-iphone-or-ipad), with no limit in it. |
 | **Linux**,&nbsp;a&nbsp;preview<br><sub>GTK 4.12 or later</sub> | Download `OpenScreens-<version>-linux-x86_64.tar.gz` from the [latest release](https://github.com/burakgon/OpenScreens/releases/latest), unpack it and run `./openscreens`, or `./install.sh` to add it to your applications. It does Remote Desktop to Windows PCs, with sound, the microphone and shared folders; VNC and Macs are not in it yet. [Its own page](Apps/Linux/README.md) says more. |
 
 The Mac app keeps itself up to date from then on. A new version is announced
@@ -353,7 +357,9 @@ to the same Macs. What OpenScreens adds:
 
 - **iPhone and iPad.** Apple makes no Screen Sharing app for them. Here
   High Performance mode, with sound and a desktop made for the screen in
-  your hand, works from a phone.
+  your hand, works from a phone: for 20 minutes a day in the app from the
+  App Store, and without a limit with [Pro](#openscreens-pro) or in an app you
+  build yourself.
 - **Computers that are not Macs.** Windows over Remote Desktop, with
   nothing to install, and Linux and Raspberry Pi through the VNC servers
   people actually run, signed in to the way those servers ask:
@@ -364,8 +370,8 @@ to the same Macs. What OpenScreens adds:
   SSH.
 - **A library.** Groups, tags, previews and search, the same on every
   device through iCloud.
-- **The source.** Open source under the GPL. No account to make, nothing to
-  pay for and no analytics.
+- **The source.** Open source under the GPL. No account to make, no
+  subscription and no tracking.
 - **A smoother picture, and measured to be.** On the same Mac, in Standard
   mode, OpenScreens puts 95 to 99% of the frames the other screen draws on
   the glass and Screen Sharing 84 to 94%, at the same delay:
@@ -529,11 +535,13 @@ Apple silicon and macOS 14 or later.
 In OpenScreens, pick the Mac from **Nearby**, or choose **Add Computer** and
 type its name or address. Sign in with your account on that Mac.
 
-The first time it runs, OpenScreens asks whether it may find devices on your
-local network. Allow it: macOS and iOS otherwise keep an app from every
-computer on your network, and a connection to one just never answers. The
-switch is under **Privacy & Security › Local Network** in System Settings if
-you change your mind.
+OpenScreens asks once whether it may find devices on your local network: on
+a Mac the first time it runs, on an iPhone or iPad when you open **Nearby**
+or connect to a computer there. Allow it: macOS and iOS otherwise keep an
+app from every computer on your network, and a connection to one just never
+answers. The switch is under **Privacy & Security › Local Network** in
+System Settings, or in Settings on an iPhone or iPad, if you change your
+mind.
 
 What your fingers do on an iPhone or iPad, and what to look at when
 something does not work, is in [Help and support](SUPPORT.md).
@@ -619,15 +627,19 @@ reach a computer from elsewhere:
 
 ## How a session is protected
 
-| | Sign-in | Keystrokes | Picture, clipboard and sound |
+| | Sign-in | Keystrokes | Picture, clipboard, sound and files |
 |---|---|---|---|
 | Mac, High Performance | Encrypted | Encrypted | Encrypted (AES, with SRTP for video and sound) |
 | Mac, Standard or Full Quality | Encrypted | Encrypted | **Not encrypted** |
 | Any computer through an SSH tunnel | Encrypted | Encrypted | Encrypted |
-| Windows, over Remote Desktop | Encrypted | Encrypted | Encrypted (TLS), as are the microphone and files in shared folders |
+| Windows, over Remote Desktop | Encrypted | Encrypted | Encrypted (TLS), and the microphone too |
 | VNC server with TLS or RSA-AES | Encrypted | Encrypted | Encrypted |
 | VNC server with RSA-AES for the sign-in only | Encrypted | Not encrypted | Not encrypted |
 | VNC server with a VNC password | Challenge–response | Not encrypted | Not encrypted |
+
+Files here are the ones you send to a Mac over Screen Sharing, and those in
+the folders you share with a Windows PC. **Browse Files** goes over SSH, and
+is encrypted whatever the mode.
 
 On your own network that is usually fine. Across networks you do not control,
 use Tailscale or an SSH tunnel. The statistics overlay always says which of
@@ -646,6 +658,16 @@ open OpenScreens.xcodeproj
 
 Choose the **OpenScreens** scheme for the Mac or **OpenScreens iOS** for
 iPhone and iPad, and run. Building for a simulator needs no team at all.
+
+### On your own iPhone or iPad
+
+An app you build yourself has no limit in it and nothing for sale. Any Apple
+Account will do for that, one that costs nothing too. In
+`Config/Signing.xcconfig` set `DEVELOPMENT_TEAM`, and a bundle identifier of
+your own. An account that costs nothing has no iCloud for its apps, so take it
+out there as well, with the line that is there for it: your library then stays
+on that one device. What such an account signs also runs for seven days only,
+and has to be installed from Xcode again after that.
 
 The Xcode project is generated from [`project.yml`](project.yml) with
 [XcodeGen](https://github.com/yonaskolb/XcodeGen) and checked in, so you only
@@ -744,6 +766,82 @@ is measured.
   Remote Desktop Gateway or a Connection Broker's redirection cannot be
   reached yet, and signing in is with a password, not a smart card.
 
+## OpenScreens Pro
+
+This page used to say that OpenScreens is free, and stays free, and so did the
+notes of version 1.6.6. For the Mac app, the Linux app and the source nothing
+changes: they cost nothing and have no limit. For the iPhone and iPad app from
+the App Store that promise no longer holds in full, and this is where it is
+taken back. One thing has a limit in that app, and one purchase takes the
+limit away.
+
+The app itself is a free download. OpenScreens Pro is the one thing for sale
+in it, once: $14.99 in the United States, and what the App Store shows you
+elsewhere, with tax where there is one. It takes the daily limit off High
+Performance, and does nothing else. There is no subscription.
+
+| | Free | Pro |
+|---|:---:|:---:|
+| **High Performance**, on Macs with Apple silicon | 20 minutes a day | no limit |
+| Standard and Full Quality | ✓ | ✓ |
+| Windows PCs with their sound, Linux and any other VNC server | ✓ | ✓ |
+| Files, SSH tunnels, Tailscale, Picture in Picture, the trackpad and the rest | ✓ | ✓ |
+
+**Who does not need it.** Whoever uses the Mac app, the Linux app or an app
+built from the source: they have no limit and sell nothing. Whoever has a Mac
+with an Intel processor or with macOS 13 or earlier, which has no High
+Performance. And whoever gets by with 20 minutes a day: there is nothing else
+you are missing.
+
+**What counts** is High Performance that is on your screen or in the Picture
+in Picture window. Nothing else does, and nothing is saved up for another day.
+
+**When the minutes are used up**, the session connects again by itself in
+Standard, which takes a moment, and goes on where it was. The app says so
+five minutes and one minute before. The next day High Performance is back.
+Until then a session with a Mac is different in this:
+
+- **There is no sound.** A Mac sends its sound only in High Performance.
+- **The desktop is not made to fit.** You see it in the size it has on the
+  Mac, to zoom and to move around in: not in HDR, and not as two virtual
+  displays.
+- **The picture, the clipboard and files you send to the Mac are not
+  encrypted**, as [the table above](#how-a-session-is-protected) says. What
+  you type is. On a network you do not trust, reach the Mac over Tailscale or
+  through an SSH tunnel. Both encrypt all of it, and both are free here.
+- **There is no session of your own** on a Mac somebody else is using.
+  Standard would show you their screen, so such a session ends instead of
+  going on, and says so.
+
+**How it asks.** The page that sells Pro opens by itself twice at most, a week
+or more apart: after you have closed a session, on a day on which at least
+half of the minutes are used, and not if you have just said no. It never opens
+before a session or over one. Apart from that there is a line above your
+computers with what is left today, a button in the notice of the last minute,
+in the one that says that they are used up and where a session of your own has
+ended, an entry in the menu where the mode of a session is chosen, and one in
+Settings. A Mac's own settings say how many minutes there are.
+
+**Why it costs something.** The limit has no technical reason: High
+Performance costs this project nothing while you use it. It is there so that
+those who use it a lot pay for the work on OpenScreens, and what they pay goes
+to [the one who makes it](#who-makes-it). High Performance is not one person's
+work. It began with
+[rootshellVNC](https://github.com/kitknox/rootshell-vnc) by Kit Knox, who
+gave it away under the MIT License. HDR in it came from
+[MohammadAG](https://github.com/MohammadAG), the session of your own on a Mac
+in use from [zlangbert](https://github.com/zlangbert), and much of how it holds
+up on a bad network from [Kh05ifr4nD](https://github.com/Kh05ifr4nD) and
+[GuiNah](https://github.com/GuiNah). [The change log](CHANGELOG.md) says who
+made what.
+
+The App Store knows who bought it, and
+[the privacy policy](PRIVACY.md#if-you-buy-openscreens-pro) says who else is
+told, which is RevenueCat, and what. This page also used to say “no
+analytics”. The sales are counted now. How you use the app still goes to
+nobody. The code that sells it is here with the rest, in
+[`Pro`](Packages/OpenScreensKit/Sources/OpenScreensUI/Pro).
+
 ## Questions people ask
 
 **Does it work with Windows and Linux?** It controls them: Windows over
@@ -768,9 +866,18 @@ both as it happens. When the connection is slow or drops packets, Standard
 is the better choice: it runs over TCP, works through SSH tunnels and VPNs,
 and with **Thousands of Colours** sends about half as much.
 
-**Where is the iPhone app?** Not on the App Store yet. Until the TestFlight
-beta opens it can be [built from source](#building-from-source), which
-needs a Mac with Xcode and nothing else.
+**Where is the iPhone app?** On its way to the App Store, with version
+1.11.0. Not to those of France and mainland China for now, which ask for
+papers of their own. Everywhere it can also be
+[built from the source](#on-your-own-iphone-or-ipad), which takes a Mac with
+Xcode and an Apple Account.
+
+**Is it free?** On the Mac, on Linux and built from the source, all of it.
+In the iPhone and iPad app from the App Store, all of it but one thing:
+High Performance runs for 20 minutes a day there, and
+[OpenScreens Pro](#openscreens-pro), bought once for $14.99 in the United
+States, takes that limit away. What is published here under the GPL is yours to
+use, to change and to pass on, and that cannot be taken back.
 
 **I have an older version. How do I update?** From 1.3.0 on the Mac app
 does it itself: a new version is announced at the top of the library, and
@@ -787,7 +894,10 @@ and no server of this project's: a session goes from your device to your
 computer with nothing of ours in between. Besides the computers you connect
 to, the app talks to iCloud, to keep your library the same on your devices;
 to GitHub, for updates to the Mac app; and to Tailscale's API, if you give
-it a key for that. Each can be turned off. Passwords stay in your keychain.
+it a key for that. Each can be turned off. If you buy
+[OpenScreens Pro](#openscreens-pro) on an iPhone or iPad, that purchase is
+recorded with RevenueCat, which hears nothing of anybody who does not.
+Passwords stay in your keychain.
 [How a session is protected](#how-a-session-is-protected) says what is
 encrypted and what is not, [the security policy](SECURITY.md) says what an
 update has to pass, [the privacy policy](PRIVACY.md) says what is kept on
@@ -804,10 +914,12 @@ Bug reports, ideas and pull requests are welcome — see
 
 OpenScreens is made by [Burak Goncu](https://github.com/burakgon), with
 [the people who have sent it their work](https://github.com/burakgon/OpenScreens/graphs/contributors).
-It costs nothing and asks for no account. Two things help it along:
+It asks for no account, and on the Mac and on Linux it costs nothing. On
+iPhone and iPad, buying [OpenScreens Pro](#openscreens-pro) helps to pay for
+the work on it. Two things help it along as well:
 
-- **A star**, with the button at the top of this page. It is how a free
-  project gets found.
+- **A star**, with the button at the top of this page. It is how an
+  open-source project gets found.
 - **Following along** on [GitHub](https://github.com/burakgon),
   [X](https://x.com/bgnceo) or
   [LinkedIn](https://www.linkedin.com/in/burak-g%C3%B6nc%C3%BC-66a01086),

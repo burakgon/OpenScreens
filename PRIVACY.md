@@ -1,12 +1,18 @@
 # Privacy policy
 
-*For OpenScreens on iPhone, iPad, Mac and Linux. In effect since 25 December
-2026.*
+*For OpenScreens on iPhone, iPad, Mac and Linux. In effect since 26 December
+2026, and changed for version 1.11.0, the first that has something to buy.*
 
-**OpenScreens collects nothing about you.** It has no account, no
-advertising, no analytics and no tracking, and there is no server of this
-project's for it to send anything to. What you do in it goes between your
-device and the computers you connect to.
+**OpenScreens collects nothing about you, unless you buy something in it.**
+It has no account, no advertising and no tracking, it tells nobody how you use
+it, and there is no server of this project's for it to send anything to. What
+you do in it goes between your device and the computers you connect to.
+
+The one thing there is to buy is OpenScreens Pro, in the iPhone and iPad app
+from the App Store. If you buy it, a record of that purchase goes to
+RevenueCat, which keeps the developer's books:
+[what is in it, and what becomes of it](#if-you-buy-openscreens-pro). If you
+do not, RevenueCat never hears of you.
 
 This page says what is kept, where it goes, and who else is part of it.
 OpenScreens is made by [Burak Goncu](https://github.com/burakgon), who is
@@ -16,8 +22,10 @@ OpenScreens is made by [Burak Goncu](https://github.com/burakgon), who is
 
 - **Your library**: the names, addresses, user names, notes and settings of
   the computers you add, and the last ten automatic backups of it, which have
-  no passwords in them. Shortcuts and Siri on your device can see the names and
-  addresses, so that they can connect to one for you.
+  no passwords in them. OpenScreens also remembers which Macs turned out to
+  have no High Performance, and on which you last had a session of your own.
+  Shortcuts and Siri on your device can see the names and addresses, so that
+  they can connect to one for you.
 - **Passwords, SSH keys and Tailscale keys**, in the system's keychain. The
   preview for Linux does not keep passwords.
 - **The keys and certificates** of computers you chose to trust, which
@@ -26,13 +34,25 @@ OpenScreens is made by [Burak Goncu](https://github.com/burakgon), who is
   session with it. The app's settings turn them off and clear them, under
   **Privacy**, or **Privacy & Backup** on iPhone and iPad. Nothing else of
   what a computer shows is kept, but for the screenshots you take of it.
+- **How much you use the app**, as far as it needs to know that itself: on a
+  Mac to ask you for a star after a while, and on an iPhone or iPad to have
+  the App Store ask you for a rating. The app from the App Store also counts
+  today's minutes of High Performance, unless you have OpenScreens Pro, and
+  whether you have seen what Pro is, so that it does not show you that again
+  and again. That is a few numbers and dates, with nothing in them about your
+  computers.
+- **That you have OpenScreens Pro**, if you bought it, and the App Store's
+  number of the purchase, so that a record of it is sent once and not at every
+  launch.
 - **Whether a Mac is at its login window**: to offer your password there,
   OpenScreens looks for the words of one in the picture, and does that on
   your device. The offer can be turned off in the computer's settings.
 
-**Erase All Content and Settings**, in the same place, deletes this. It asks
-whether to do so on this device only, which leaves your keychain and iCloud as
-they are, or on all your devices, which deletes the passwords and the copy in
+**Erase All Content and Settings**, in the same place, deletes this, all but
+how much you use the app and that you have Pro: today's minutes would begin
+again otherwise, and the purchase would be recorded once more. It asks whether
+to do so on this device only, which leaves your keychain and iCloud as they
+are, or on all your devices, which deletes the passwords and the copy in
 iCloud as well. Deleting the app alone does not: the keychain and iCloud are
 the system's, and keep what is in them.
 
@@ -86,13 +106,60 @@ it.
   connect from and which version you have, as any website does.
   **Settings › Updates** turns it off. On iPhone and iPad, and on Linux, the
   app does not do this.
+- **Apple's App Store**, in the iPhone and iPad app that comes from there: to
+  ask what OpenScreens Pro costs, to buy it, and to find out whether you have.
+- **RevenueCat**, only once you have bought OpenScreens Pro. See below.
 
 These have privacy policies of their own:
 [Apple](https://www.apple.com/legal/privacy/),
-[Tailscale](https://tailscale.com/privacy-policy) and
-[GitHub](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement).
+[Tailscale](https://tailscale.com/privacy-policy),
+[GitHub](https://docs.github.com/site-policy/privacy-policies/github-privacy-statement)
+and [RevenueCat](https://www.revenuecat.com/privacy/).
 
-Nothing is sold, and nothing is given to anybody else.
+Nothing about you is sold, and nothing is given to anybody else.
+
+## If you buy OpenScreens Pro
+
+Apple takes the payment. The developer never gets your name, your email
+address, your Apple Account or how you paid.
+
+- **What is recorded.** The app sends
+  [RevenueCat](https://www.revenuecat.com) the App Store's own signed record
+  of the purchase. It says what was bought, when, for how much and in which
+  country's App Store. It has the App Store's numbers for the purchase and for
+  your having the app, and a value by which the app can see, on your device,
+  that the record belongs there. It tells nobody else which device that is.
+  Your name and your Apple Account are not in the record. From the internet
+  address it is sent from, RevenueCat works out the country, as any server
+  can. Whether you gave the purchase back later it hears from Apple, and not
+  from the app.
+- **When.** Once from each device on which the app finds the purchase, and
+  once more if you delete the app there and install it again. It is the same
+  purchase each time, and is counted once.
+- **What for.** To know how many copies are sold and how many are given back.
+  It is used for nothing else, not for advertising and not to follow anybody
+  from one app to another.
+- **Who gets it.** RevenueCat, and the companies it runs its service with.
+  Nobody else. It keeps the record for the developer, on the developer's
+  instructions, and may not sell it.
+  [Its agreement with the developers it works
+  for](https://www.revenuecat.com/dpa/) binds it to protect the record as this
+  page says. RevenueCat is a company in the United States. What it gets from
+  Europe goes there under the European Union's standard contractual clauses.
+- **For how long.** For as long as OpenScreens Pro is sold, or until you ask
+  for it to be deleted. If the developer leaves RevenueCat, RevenueCat deletes
+  it within three months, and from its backups generally within three more.
+- **To have it deleted**, or to see it, [ask the
+  developer](#questions-and-changes-to-this-page), with the order number from
+  the receipt Apple sent you. Ask privately: that number is nobody else's
+  business. You keep OpenScreens Pro. Whether you have it is between your
+  device and the App Store. If you install the app again after that, or on
+  another device, it sends the record once more: then ask again.
+
+Pro does not depend on this record. It works whether or not the record
+arrives, and stays yours if you have it deleted. The developer keeps it
+because whoever sells something has to know what was sold and what was given
+back.
 
 ## If you test a beta with TestFlight
 
@@ -108,9 +175,13 @@ let testers opt out of it.
   and your email address if you gave one. A screenshot can show what was on
   the computer you were connected to, so look at it before you send it.
 
-It is used to find out what is wrong with OpenScreens and to answer you, for
-nothing else, and nobody else gets it. Apple keeps feedback for one year, and
-crash reports and the rest until what is wrong is put right, as its page on
+Buying OpenScreens Pro in a beta costs nothing. The record of it goes to
+RevenueCat like any other, marked as a test.
+
+What Apple shows is used to find out what is wrong with OpenScreens and to
+answer you, for nothing else, and nobody else gets it. Apple keeps feedback
+for one year, and crash reports and the rest until what is wrong is put right,
+as its page on
 [TestFlight and privacy](https://www.apple.com/legal/privacy/data/en/test-flight/)
 says. To see what there is about you, or to have it deleted, ask the
 developer. Deleting the beta stops it.
@@ -134,7 +205,9 @@ You can take each of them back in the system's settings, at any time.
 
 ## Children
 
-OpenScreens is not made for children, and collects nothing from them either.
+OpenScreens is not made for children, and knows nothing of anybody's age. What
+a child buys with a parent's approval is recorded as above, with nothing in it
+that says who it was.
 
 ## Questions, and changes to this page
 

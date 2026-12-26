@@ -22,8 +22,14 @@ comes from there therefore comes from those who hold the rights in it, and
 not under the GPL: from Burak Goncu, with the permission that everyone who
 contributes gives for this ([CONTRIBUTING.md](CONTRIBUTING.md#licence)). The
 MIT License and the Apache License, which the other parts are under, allow
-it too. Nothing is taken away by that: the source of every version is here,
-under its tag, for anyone under the GPL.
+it too. One thing is sold there since version 1.11.0, OpenScreens Pro, and the
+permission says since then that it is for that as well. Nothing is taken away
+by it: the source of every version, of Pro too, is here, under its tag, for
+anyone under the GPL.
+
+The GPL is about the source, and gives no right to the name OpenScreens and
+its icon as marks. A version of your own that you publish needs a name and an
+icon of its own, so that nobody takes it for this one.
 
 ## rootshellVNC
 

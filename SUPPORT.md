@@ -18,16 +18,16 @@ sound and Picture in Picture can all be tried on it.
 | Linux | A VNC server, such as TigerVNC, x11vnc, wayvnc or KDE's Desktop Sharing |
 | A Raspberry Pi | **VNC**, in Raspberry Pi Configuration › Interfaces |
 
-Then pick the computer from **Nearby** in OpenScreens, or choose
-**Add Computer** and type its name or address. Sign in with your account on
-that computer. [Getting started](README.md#getting-started) goes through it
+Then pick a Mac or a VNC server from **Nearby** in OpenScreens, or choose
+**Add Computer** and type its name or address, as for every Windows PC. Sign in
+with your account on that computer. [Getting started](README.md#getting-started) goes through it
 step by step, and says how to reach a computer from outside your network.
 
 ## With your fingers
 
-The first button of a session's controls changes between **Touch**, where you
-touch what you want to click, and **Trackpad**, where the whole screen moves
-the pointer.
+The hand among a session's controls changes between **Touch**, where you touch
+what you want to click, and **Trackpad**, where the whole screen moves the
+pointer.
 
 | To | On iPhone and iPad |
 |---|---|
@@ -54,12 +54,46 @@ of it brings them back.
 - **There is no sound.** A Mac sends it in High Performance mode, with the
   desktop sized to fit. A Windows PC sends it over Remote Desktop. A VNC
   server has none.
+- **The session went from High Performance to Standard.** Today's
+  [High Performance](#openscreens-pro) was used up, or the connection could
+  not carry it. **Show Connection Statistics** says which mode a session is in.
 - **The microphone is not heard.** It is turned on for each Windows PC in
   that computer's settings, and your device has to let OpenScreens use it.
   A red sign in the session says when it is heard, and pressing that mutes it.
 
 More is in the README: [known limits](README.md#known-limits) and
 [questions people ask](README.md#questions-people-ask).
+
+## OpenScreens Pro
+
+In the iPhone and iPad app from the App Store, High Performance runs for 20
+minutes a day. OpenScreens Pro, bought once in the app's settings, takes that
+limit away. Everything else is there without it, and the apps for the Mac and
+for Linux have no limit.
+
+- **When the 20 minutes are used up**, the session goes on in Standard. It has
+  no sound then, the Mac's desktop keeps its own size instead of fitting your
+  screen, and the picture, the clipboard and files you send to the Mac are not
+  encrypted: over Tailscale or through an SSH tunnel they are. A session of your own on a Mac somebody
+  else is using ends, since Standard would show you their screen.
+- **The next day** there are 20 minutes again. A session you had left open
+  goes back to High Performance when you come back to the app. You can also
+  choose High Performance in the session's menu, under **Mode**.
+- **Only High Performance on your screen counts**, and in the Picture in
+  Picture window. Standard, Full Quality, Windows PCs and the demo computer
+  never do.
+- **It is bought, and not there?** Choose **Restore Purchases** in Settings ›
+  OpenScreens Pro, with the Apple Account it was bought with. Pro is there on
+  every iPhone and iPad with that account.
+- **It is waiting for approval.** Whoever approves purchases in your family
+  gets the request on their own device. Pro comes on by itself once they have
+  agreed. If they turn it down, you can ask again.
+- **To give it back**, ask Apple for a refund at
+  [reportaproblem.apple.com](https://reportaproblem.apple.com). The developer
+  cannot do that for you.
+- **It does nothing for** a Mac with an Intel processor or with macOS 13 or
+  earlier, which have no High Performance, for Windows, Linux and a
+  Raspberry Pi, or for a session through an SSH tunnel.
 
 ## Asking
 

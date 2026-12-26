@@ -98,10 +98,16 @@ is one they never hear of.
 
 `release-ios.sh` looks at the app before it uploads it, with
 `check-ios-app.sh`: whether the privacy manifest,
-`Apps/Shared/PrivacyInfo.xcprivacy`, names every system API the app calls
+`Apps/iOS/PrivacyInfo.xcprivacy`, names every system API the app calls
 that Apple wants a reason for, and whether any of the variables that drive a
 debug build was left in. CI looks at the first of the two for every pull
-request.
+request. It also wants RevenueCat's public key in `Config/Signing.xcconfig`:
+an app made without it sells nothing and has everything, which is right for
+everyone who builds OpenScreens and wrong for the App Store.
+
+What the App Store says of the app is in `docs/app-store/listing.yml`.
+`scripts/app-store-listing.rb check` holds it against Apple's limits, and
+`compare` against what App Store Connect has.
 
 `update-trial.sh` is the release being taken as an update, by a copy of the
 release people have, on your Mac and without touching the app you have
@@ -136,9 +142,14 @@ option) any later version, and so is what you contribute to it. By sending
 a contribution you also allow Burak Goncu, who publishes OpenScreens, to:
 
 - publish it as part of OpenScreens through app stores, such as Apple's App
-  Store and TestFlight, whose terms the GPL does not allow on its own; and
+  Store and TestFlight, free of charge or for money, under the store's terms
+  in place of the GPL, which does not allow them on its own; and
 - offer a change to `Vendor/rootshell-vnc` to rootshellVNC under its MIT
   License, which is what keeps the engine upstreamable.
+
+The words “free of charge or for money, under the store's terms in place of
+the GPL” are new with version 1.11.0, the first that has something for sale:
+[OpenScreens Pro](README.md#openscreens-pro).
 
 What was contributed before OpenScreens moved to the GPL stays under the
 MIT License it was contributed under; [NOTICE.md](NOTICE.md) says which.
