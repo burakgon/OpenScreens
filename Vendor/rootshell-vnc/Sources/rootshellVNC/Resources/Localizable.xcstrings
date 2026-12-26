@@ -23211,13 +23211,23 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尝试 %lld 次后仍无法启动远程视频流。请重试，或将此连接切换为标准模式。"
+            "value" : "尝试 %lld 次后仍无法启动远程视频流。请重试，或将此连接切换为 Standard。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "嘗試 %lld 次後仍無法啟動遠端影像串流。請再試一次，或將此連線切換為「標準」模式。"
+          }
+        }
+      }
+    },
+    "The remote video stream could not start after %lld attempts. Try again. Standard mode would show the screen of whoever is using the Mac, and not your own session." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尝试 %lld 次后仍无法启动远程视频流。请重试。Standard 显示的是正在使用这台 Mac 的人的屏幕，而不是你自己的会话。"
           }
         }
       }

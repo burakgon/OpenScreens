@@ -1170,6 +1170,27 @@ final class TransportSessionScriptedTests: XCTestCase {
         return await events.reasons
     }
 
+    /// The host can tell that the user has a session of their own there,
+    /// whether they chose it or it was all the Mac offered. Standard would
+    /// show them the console, which somebody else is using.
+    func testASessionOfOnesOwnIsKnownForOne() async throws {
+        for (actions, choice, isOwn) in [
+            (UInt32(0x0000_0007), VNCAppleSessionChoice.ownSession, true),
+            (0x0000_0004, .console, true),
+            (0x0000_0007, .console, false),
+            (0x0000_0003, .ownSession, false),
+        ] {
+            let (_, session) = await Self.sessionChoiceSession(
+                allowedActions: actions,
+                consoleUser: "Agent",
+                handler: { _ in choice })
+            try await session.connect()
+            let joined = await session.joinedOwnSession
+            XCTAssertEqual(joined, isOwn, "actions \(actions), choosing \(choice)")
+            await session.disconnect()
+        }
+    }
+
     private actor EndedReasons {
         private(set) var reasons: [String] = []
         private(set) var disconnected = false

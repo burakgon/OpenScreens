@@ -367,6 +367,26 @@ final class SessionEndingTests: XCTestCase {
         await assertEventually { await dialled.servers[0].isClosed }
     }
 
+    /// A session of one's own went over to Standard when no video came, and
+    /// so to the screen of whoever is at the Mac.
+    func testASessionOfOnesOwnIsNotLeftForStandard() async throws {
+        let (session, dialled) = makeSession(mode: .adaptive)
+        try await session.connect(credentials: credentials)
+        await assertEventually { session.connectionState.isConnected }
+        XCTAssertFalse(session.isInOwnSession)
+        session.isInOwnSession = true
+        session.forceMediaBootstrapReconnect(reason: "a test")
+        guard case .failed(let message) = session.connectionState else {
+            return XCTFail("\(session.connectionState)")
+        }
+        // Nor is anybody sent there without a word.
+        XCTAssertTrue(message.contains("the screen of whoever is using the Mac"), message)
+        XCTAssertEqual(session.configuration.videoQualityMode, .adaptive)
+        XCTAssertNil(session.highPerformanceFallbackReason)
+        await assertEventually { await dialled.servers[0].isClosed }
+        XCTAssertEqual(dialled.servers.count, 1)
+    }
+
     /// The first stream was replaced before it showed anything. What waits
     /// for its pictures would never see those of the second, and acted on
     /// that when the second had only begun.

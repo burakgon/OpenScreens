@@ -1460,6 +1460,12 @@ public final class VNCSession {
     public private(set) var endedByRemoteUser = false
     /// Why the server ended the session, when it said.
     public private(set) var remoteEndReason: String?
+    /// Whether the connection there is, or the last one that was made, is to
+    /// a session of the user's own on a Mac somebody else is using.
+    ///
+    /// Only High Performance has those. A host that goes over to Standard
+    /// shows the console from then on, and with it that person's screen.
+    public internal(set) var isInOwnSession = false
     #if canImport(UIKit)
     @ObservationIgnored
     private var backgroundLifecycleTask: Task<Void, Never>?
@@ -2511,7 +2517,9 @@ public final class VNCSession {
             fileTransfers.updateSupport(
                 upload: await transport.supportsAppleFileUpload,
                 download: await transport.supportsAppleFileDownload)
+            let joinedOwnSession = await transport.joinedOwnSession
             guard transportSession === transport else { return }
+            isInOwnSession = joinedOwnSession
             await handleServerInit(serverInit)
 
         case .framebufferUpdateDelivery(let delivery):
@@ -4497,6 +4505,7 @@ public final class VNCSession {
     /// state the UI offers a Retry button for.
     private func failAfterMediaBootstrapExhausted(reason: String) {
         let attempts = consecutiveMediaBootstrapReconnects
+        let wasOwnSession = isInOwnSession
         logger.error(
             "Video bootstrap failed (\(reason)) after \(attempts) forced "
                 + "reconnects; giving up on automatic recovery")
@@ -4510,9 +4519,13 @@ public final class VNCSession {
         // This cap exists to stop a reconnect loop. Reviving it on the next
         // foreground edge would restart the very loop it just broke.
         automaticRecoveryDeclined = true
-        connectionState = .failed(String(
-            localized: "The remote video stream could not start after \(attempts) attempts. Try again, or switch this connection to Standard mode.",
-            bundle: .module))
+        connectionState = .failed(wasOwnSession
+            ? String(
+                localized: "The remote video stream could not start after \(attempts) attempts. Try again. Standard mode would show the screen of whoever is using the Mac, and not your own session.",
+                bundle: .module)
+            : String(
+                localized: "The remote video stream could not start after \(attempts) attempts. Try again, or switch this connection to Standard mode.",
+                bundle: .module))
     }
 
     func forceMediaBootstrapReconnect(
@@ -4600,9 +4613,13 @@ public final class VNCSession {
 
     /// Leave High Performance for this session and reconnect in Standard,
     /// keeping the display sizing. Returns whether the fallback started.
+    ///
+    /// Never from a session of the user's own, which Standard has no equal
+    /// to: it would show the screen of whoever is at the Mac, with what is
+    /// typed going there. That one stays as it is, or fails.
     @discardableResult
     private func fallBackToStandard(reason: String) -> Bool {
-        guard configuration.videoQualityMode == .adaptive,
+        guard configuration.videoQualityMode == .adaptive, !isInOwnSession,
               highPerformanceFallbackReason == nil else { return false }
         var standard = configuration
         standard.videoQualityMode = .standard

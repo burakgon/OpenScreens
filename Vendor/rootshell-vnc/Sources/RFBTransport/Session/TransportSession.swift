@@ -532,8 +532,10 @@ public actor TransportSession {
     private var isDisconnecting = false
     private var terminalDisconnectHandled = false
     /// Whether this connection logged in to a separate session, which the
-    /// Mac closes without a word when that session logs out.
-    private var joinedOwnSession = false
+    /// Mac closes without a word when that session logs out. It is what the
+    /// user chose, or all the Mac offered. Known once the server has sent
+    /// its ServerInit.
+    public private(set) var joinedOwnSession = false
     private var framebufferRequestSentNanos: UInt64 = 0
 
     /// Cumulative standard-path framebuffer traffic (headers + payloads) and
