@@ -112,6 +112,64 @@ import Testing
         #expect(fresh.supportPrompt == SupportPrompt())
     }
 
+    // MARK: On iPhone and iPad
+
+    /// Settings in which the App Store may be asked to ask.
+    private func makeSettingsWithARatingDue(until now: Date) throws -> AppSettings {
+        let settings = try makeSettings()
+        let day: TimeInterval = 24 * 60 * 60
+        for index in 1...RatingPrompt.Rule.usefulDays {
+            settings.ratingPrompt.sessionUsed(connectedFor: 600, at: now - Double(index) * day)
+        }
+        #expect(settings.ratingPrompt.isDue(at: now))
+        return settings
+    }
+
+    /// What the app may ask there is the App Store's own question. A star
+    /// is not asked for, whatever was counted before.
+    @Test func whereTheAskingIsTheAppStoresNoStarIsAskedFor() throws {
+        let settings = try makeSettingsWithTheQuestionDue()
+        let due = settings.supportPrompt
+        let support = SupportModel(settings: settings, isQuiet: false, isTheAppStores: true)
+        #expect(support.showing == nil)
+        #expect(support.sessionUsed(connectedFor: useful))
+        support.followedStarLink(fromQuestion: true)
+        support.notNow()
+        #expect(support.showing == nil)
+        #expect(settings.supportPrompt == due)
+        #expect(settings.ratingPrompt.usefulDays == 1)
+        #expect(!support.asksForRating())
+    }
+
+    @Test func aRatingIsAskedForWhenItIsDueAndThenNotAgain() throws {
+        let now = Date.now
+        let settings = try makeSettingsWithARatingDue(until: now)
+        let support = SupportModel(settings: settings, isQuiet: false, isTheAppStores: true)
+        #expect(support.asksForRating(at: now))
+        support.askedForRating(at: now)
+        #expect(!support.asksForRating(at: now))
+
+        let another = try makeSettingsWithARatingDue(until: now)
+        #expect(!SupportModel(settings: another, isQuiet: true, isTheAppStores: true).asksForRating(at: now))
+        #expect(!SupportModel(settings: another, isQuiet: false, isTheAppStores: false).asksForRating(at: now))
+    }
+
+    /// One question in a day is enough, and the one about money was first.
+    @Test func noRatingIsAskedForOnADayWithAnOffer() throws {
+        let now = Date.now
+        let seen = try makeSettingsWithARatingDue(until: now)
+        seen.proPrompt.wasSeen(at: now)
+        #expect(!SupportModel(settings: seen, isQuiet: false, isTheAppStores: true).asksForRating(at: now))
+        let later = now + 3 * 24 * 60 * 60
+        #expect(SupportModel(settings: seen, isQuiet: false, isTheAppStores: true).asksForRating(at: later))
+
+        let usedUp = try makeSettingsWithARatingDue(until: now)
+        usedUp.highPerformanceAllowance.use(HighPerformanceAllowance.Rule.perDay, at: now)
+        usedUp.highPerformanceAllowance.usedUpWasSaid(at: now)
+        #expect(!SupportModel(settings: usedUp, isQuiet: false, isTheAppStores: true).asksForRating(at: now))
+        #expect(SupportModel(settings: usedUp, isQuiet: false, isTheAppStores: true).asksForRating(at: later))
+    }
+
     private func makeModel(settings: AppSettings) -> AppModel {
         AppModel(
             library: LibraryStore(fileURL: nil, backupsDirectory: nil),

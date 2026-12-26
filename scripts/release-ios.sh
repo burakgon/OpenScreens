@@ -24,6 +24,15 @@ trap 'rm -rf "$WORK"' EXIT
 TEAM=$(sed -n 's/^DEVELOPMENT_TEAM *= *//p' Config/Signing.xcconfig | head -1)
 [ -n "$TEAM" ] || { echo "Set DEVELOPMENT_TEAM in Config/Signing.xcconfig first." >&2; exit 1; }
 
+# The app from the App Store sells OpenScreens Pro, and a build does that
+# only when it has RevenueCat's public key. Without it, everybody would have
+# everything and nothing could be bought.
+case "$(sed -n 's/^REVENUECAT_API_KEY *= *//p' Config/Signing.xcconfig | tail -1)" in
+    appl_?*) ;;
+    *) echo "Set REVENUECAT_API_KEY in Config/Signing.xcconfig to RevenueCat's public key (appl_…) first." >&2
+       exit 1 ;;
+esac
+
 echo "Archiving..."
 xcodebuild archive \
     -project OpenScreens.xcodeproj -scheme "OpenScreens iOS" -configuration Release \
@@ -32,6 +41,11 @@ xcodebuild archive \
     -allowProvisioningUpdates "$@" -quiet
 
 scripts/check-ios-app.sh "$WORK/OpenScreens.xcarchive/Products/Applications/OpenScreens.app"
+case "$(plutil -extract RevenueCatAPIKey raw -o - \
+    "$WORK/OpenScreens.xcarchive/Products/Applications/OpenScreens.app/Info.plist" 2>/dev/null)" in
+    appl_?*) ;;
+    *) echo "The archive has no key to sell OpenScreens Pro with. Nothing was uploaded." >&2; exit 1 ;;
+esac
 
 cat > "$WORK/upload.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

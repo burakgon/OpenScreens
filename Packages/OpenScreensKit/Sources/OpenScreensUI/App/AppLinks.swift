@@ -15,6 +15,10 @@ public enum AppLinks {
     public static let releases = URL(string: "https://github.com/burakgon/OpenScreens/releases")!
     /// The newest release, for downloading by hand.
     public static let latestRelease = URL(string: "https://github.com/burakgon/OpenScreens/releases/latest")!
+    /// The terms the app is used under when it comes from the App Store,
+    /// which are Apple's own for every app that states no others.
+    public static let termsOfUse = URL(
+        string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     /// Where Tailscale access tokens and OAuth clients are created.
     public static let tailscaleKeys = URL(string: "https://login.tailscale.com/admin/settings/keys")!
 

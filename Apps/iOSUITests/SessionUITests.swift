@@ -498,6 +498,46 @@ final class SessionUITests: XCTestCase {
         XCTAssertTrue(canvas.waitForExistence(timeout: 10), "the remote screen is gone")
     }
 
+    /// The controls are gone while a session connects again, and took what
+    /// they had opened with them: a text half written, or files on their way.
+    func testATextBeingWrittenOutlastsAReconnection() async throws {
+        _ = try await launch(touch: "touch")
+        showControls()
+        app.buttons["More"].firstMatch.tap()
+        let typeText = app.buttons["Type Text…"].firstMatch
+        XCTAssertTrue(typeText.waitForExistence(timeout: 5), "there is no way to write a text")
+        typeText.tap()
+        // The remote screen behind the sheet takes text as well.
+        let text = app.textViews.matching(NSPredicate(format: "NOT label BEGINSWITH 'Screen of'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap()
+        text.typeText("Ab")
+
+        server.clearEvents()
+        server.endSessions(announced: false)
+        let hasReconnected = await server.waitForEvents(timeout: .seconds(20)) { $0.contains(.connected) }
+        XCTAssertTrue(hasReconnected, "the app did not connect again")
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertTrue(text.exists, "the text went with the connection")
+        // Written on without another tap. What is typed is the sheet's as
+        // long as it is open, and not the remote computer's behind it.
+        app.typeText("c")
+        XCTAssertEqual(text.value as? String, "Abc", "the remote screen took the keyboard: \(keyEvents())")
+
+        app.buttons["Type"].firstMatch.tap()
+        let typed = await server.waitForEvents(timeout: .seconds(10)) {
+            $0.contains(.key(keysym: 0x63, isDown: false))
+        }
+        XCTAssertTrue(typed, "the text never arrived: \(keyEvents())")
+        // With the sheet gone the remote computer has the keyboard again.
+        server.clearEvents()
+        app.typeText("d")
+        let typedOn = await server.waitForEvents(timeout: .seconds(5)) {
+            $0.contains(.key(keysym: 0x64, isDown: false))
+        }
+        XCTAssertTrue(typedOn, "nothing has the keyboard: \(keyEvents())")
+    }
+
     func testDisconnectingClosesTheConnection() async throws {
         _ = try await launch(touch: "touch")
 

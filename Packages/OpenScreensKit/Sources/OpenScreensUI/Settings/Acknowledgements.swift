@@ -27,6 +27,10 @@ struct Acknowledgement: Identifiable {
                 detail: "RFB protocol engine with Apple Screen Sharing support. MIT License, © Rootshell LLC, Kit Knox.",
                 texts: ["rootshellVNC"]),
             Acknowledgement(
+                name: "stb_image",
+                detail: "Part of how a Mac's picture is decoded. MIT License, © Sean Barrett.",
+                texts: ["stb_image"]),
+            Acknowledgement(
                 name: "SwiftNIO",
                 detail: "Networking, with SwiftNIO SSH, SwiftNIO SSL and SwiftNIO Transport Services. Apache License 2.0, © Apple Inc. and the SwiftNIO project authors.",
                 packages: ["swift-nio", "swift-nio-ssh", "swift-nio-ssl", "swift-nio-transport-services"],
@@ -79,7 +83,7 @@ struct AcknowledgementsSection: View {
         } header: {
             Text("Acknowledgements and Licenses")
         } footer: {
-            Text("OpenScreens is released under the GNU General Public License, version 3 or later. It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.")
+            Text("The source of OpenScreens is released under the GNU General Public License, version 3 or later. OpenScreens is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor.")
         }
     }
 }

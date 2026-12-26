@@ -71,6 +71,16 @@ public final class SessionAudio: @unchecked Sendable {
 
     // Only used on `queue`.
     private var chains: [AudioChain] = []
+    #if os(iOS)
+    /// Whether the app has been told that this needs the audio session: as
+    /// long as there is an engine, and no longer.
+    private var needsAudioSession = false {
+        didSet {
+            guard needsAudioSession != oldValue else { return }
+            if needsAudioSession { AppAudioSession.shared.take() } else { AppAudioSession.shared.letGo() }
+        }
+    }
+    #endif
     private var lastFailure: ContinuousClock.Instant?
     private var lastMicrophoneUse = MicrophoneUse.off
     private var observers: [any NSObjectProtocol] = []
@@ -248,6 +258,7 @@ public final class SessionAudio: @unchecked Sendable {
         chains = []
         #if os(iOS)
         if recorded, feed == nil { AudioChain.endCall() }
+        if !wanted.isEmpty { needsAudioSession = true }
         #endif
         for (buffer, feed) in wanted {
             do {
@@ -258,6 +269,9 @@ public final class SessionAudio: @unchecked Sendable {
                 lastFailure = .now
             }
         }
+        #if os(iOS)
+        needsAudioSession = !chains.isEmpty
+        #endif
         let latency = chains.first { $0.buffer != nil }?.latency
         lock.withLock { self.latency = latency }
         if buffer != nil { queue.asyncAfter(deadline: .now() + 10) { self.lookWhetherToRest() } }
@@ -302,6 +316,10 @@ public final class SessionAudio: @unchecked Sendable {
         observers.forEach(NotificationCenter.default.removeObserver)
         chains.forEach { $0.stop() }
         microphoneUse.finish()
+        #if os(iOS)
+        // Said outright: a property's observer is not called from here.
+        if needsAudioSession { AppAudioSession.shared.letGo() }
+        #endif
     }
 
     // MARK: For the client

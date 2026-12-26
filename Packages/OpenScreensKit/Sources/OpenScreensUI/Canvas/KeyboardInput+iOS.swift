@@ -6,15 +6,20 @@ import UIKit
 
 // Keyboard input on iPhone and iPad.
 //
-// The canvas is always the first responder while a session is live. A
-// hardware keyboard reaches it through the press events below; the on-screen
-// keyboard reaches it through `UIKeyInput`. Whether the on-screen keyboard is
-// visible is controlled by swapping the input view: an empty view keeps focus
-// (so hardware keys keep working) without showing any keys.
+// The canvas is the first responder while a session is live, unless something
+// is open over the session and has the keyboard. A hardware keyboard reaches
+// it through the press events below; the on-screen keyboard reaches it
+// through `UIKeyInput`. Whether the on-screen keyboard is visible is
+// controlled by swapping the input view: an empty view keeps focus (so
+// hardware keys keep working) without showing any keys.
 
 extension RemoteCanvasView: UIKeyInput, UITextInputTraits {
 
-    public override var canBecomeFirstResponder: Bool { true }
+    /// Not while something is open over the session. The session may connect
+    /// again by itself behind it, and the system then hands the canvas the
+    /// keyboard back: a text being written there would go on on the remote
+    /// computer.
+    public override var canBecomeFirstResponder: Bool { !session.canvasBridge.isCovered }
 
     public override var inputView: UIView? {
         showsSoftwareKeyboard ? nil : emptyInputView

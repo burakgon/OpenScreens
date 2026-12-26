@@ -26,10 +26,18 @@ import rootshellVNC
 /// the session reconnects.
 @MainActor @Observable
 final class PictureInPicture: NSObject {
-    /// Whether this device can show Picture in Picture at all.
+    /// Whether the app can show Picture in Picture at all: the device has to
+    /// be one that does, and the app has to declare the background mode for
+    /// audio, which the system wants for it. In an app without the mode the
+    /// window would go with the app, so there it is not offered.
     static var isSupported: Bool {
-        AVPictureInPictureController.isPictureInPictureSupported()
+        isDeclared && AVPictureInPictureController.isPictureInPictureSupported()
     }
+
+    private static let isDeclared: Bool = {
+        let modes = Bundle.main.object(forInfoDictionaryKey: "UIBackgroundModes") as? [String]
+        return modes?.contains("audio") == true
+    }()
 
     /// Whether the remote screen is in the floating window, or on its way
     /// there.
@@ -111,6 +119,7 @@ final class PictureInPicture: NSObject {
     isolated deinit {
         pendingStart?.cancel()
         lifecycleTasks.forEach { $0.cancel() }
+        if holdsAudioSession { AppAudioSession.shared.letGo() }
     }
 
     private func observeApplicationLifecycle() {
@@ -162,7 +171,12 @@ final class PictureInPicture: NSObject {
 
     /// Closes the window and stops drawing, as the session leaves the screen.
     func end() {
+        let wasUp = isActive
         stop()
+        // Whoever ends it may be letting go of it as well, and is then gone
+        // before the system says that the window has closed. Where this one
+        // had none up, a second window with the same session may have.
+        if wasUp { session?.pictureInPictureChanged(isUp: false) }
         startFailure = nil
         isPrepared = false
         followFrames()
@@ -267,13 +281,15 @@ final class PictureInPicture: NSObject {
             // The app goes on running behind the window only while it is
             // playing; mixing leaves whatever else is playing alone.
             let audio = AVAudioSession.sharedInstance()
+            AppAudioSession.shared.take()
             try? audio.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             holdsAudioSession = (try? audio.setActive(true)) != nil
-        } else if interval == nil, isAppInBackground, holdsAudioSession {
-            // Put away without the window: nothing should keep the app
-            // running, as nothing did before the window could.
+            if !holdsAudioSession { AppAudioSession.shared.letGo() }
+        } else if interval == nil, holdsAudioSession {
+            // Without the window nothing should keep the app running once it
+            // is put away, as nothing did before the window could.
             holdsAudioSession = false
-            try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+            AppAudioSession.shared.letGo()
         }
         if interval == nil { hasEnqueuedPicture = false }
         feed?.isInBackground = isAppInBackground

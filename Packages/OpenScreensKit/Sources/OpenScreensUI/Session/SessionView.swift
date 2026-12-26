@@ -6,10 +6,13 @@ import SwiftUI
 public struct SessionView: View {
     @Environment(AppModel.self) private var model
     private let session: RemoteSession
+    private let onPro: (() -> Void)?
     private let onClose: () -> Void
 
-    public init(session: RemoteSession, onClose: @escaping () -> Void) {
+    /// - Parameter onPro: Leads to OpenScreens Pro, in an app that sells it.
+    public init(session: RemoteSession, onPro: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.session = session
+        self.onPro = onPro
         self.onClose = onClose
     }
 
@@ -51,7 +54,7 @@ public struct SessionView: View {
                     .allowsHitTesting(false)
             }
 
-            SessionStatusOverlay(session: session, onClose: onClose)
+            SessionStatusOverlay(session: session, onPro: onPro, onClose: onClose)
                 #if os(iOS)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 // Set down like a laptop, the half under the fold is the

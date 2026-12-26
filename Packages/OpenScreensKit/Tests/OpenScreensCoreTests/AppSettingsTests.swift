@@ -237,6 +237,100 @@ struct AppSettingsTests {
         #expect(AppSettings(defaults: scratch.defaults).supportPrompt == prompt)
     }
 
+    /// The system asks about the local network once. After everything was
+    /// erased with Nearby open, nothing looked for computers any more.
+    @Test func havingLookedNearbySurvivesARelaunchAndAReset() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(!settings.hasLookedNearby)
+        settings.hasLookedNearby = true
+        settings.reset()
+        #expect(settings.hasLookedNearby)
+        #expect(AppSettings(defaults: scratch.defaults).hasLookedNearby)
+    }
+
+    /// What was used today of High Performance is no preference: a reset is
+    /// not a way to more of it. Nor does it take away what was bought.
+    @Test func whatWasUsedAndWhatWasBoughtSurviveARelaunchAndAReset() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.highPerformanceAllowance == HighPerformanceAllowance())
+        #expect(!settings.hadProWhenLastAsked)
+
+        var allowance = HighPerformanceAllowance()
+        allowance.use(600, at: Date(timeIntervalSinceReferenceDate: 820_000_000))
+        settings.highPerformanceAllowance = allowance
+        settings.hadProWhenLastAsked = true
+        #expect(AppSettings(defaults: scratch.defaults).highPerformanceAllowance == allowance)
+        #expect(AppSettings(defaults: scratch.defaults).hadProWhenLastAsked)
+
+        settings.reset()
+        #expect(settings.highPerformanceAllowance == allowance)
+        #expect(settings.hadProWhenLastAsked)
+        #expect(AppSettings(defaults: scratch.defaults).highPerformanceAllowance == allowance)
+        #expect(AppSettings(defaults: scratch.defaults).hadProWhenLastAsked)
+    }
+
+    /// Nobody is asked anew for having reset the settings.
+    @Test func whatWasAskedSurvivesARelaunchAndAReset() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.proPrompt == ProPrompt())
+        #expect(settings.ratingPrompt == RatingPrompt())
+
+        let then = Date(timeIntervalSinceReferenceDate: 820_000_000)
+        var seen = ProPrompt()
+        seen.wasSeen(at: then)
+        settings.proPrompt = seen
+        var rated = RatingPrompt()
+        rated.sessionUsed(connectedFor: 600, at: then)
+        rated.wasAsked(at: then)
+        settings.ratingPrompt = rated
+        #expect(AppSettings(defaults: scratch.defaults).proPrompt == seen)
+        #expect(AppSettings(defaults: scratch.defaults).ratingPrompt == rated)
+
+        settings.reset()
+        #expect(settings.proPrompt == seen)
+        #expect(settings.ratingPrompt == rated)
+        #expect(AppSettings(defaults: scratch.defaults).proPrompt == seen)
+        #expect(AppSettings(defaults: scratch.defaults).ratingPrompt == rated)
+    }
+
+    /// Resetting the settings is no answer to a purchase that somebody has
+    /// yet to agree to.
+    @Test func thatAPurchaseIsWaitedForIsKept() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.askedForProApproval == nil)
+        let asked = Date(timeIntervalSince1970: 1_800_000_000)
+        settings.askedForProApproval = asked
+        settings.reset()
+        #expect(settings.askedForProApproval == asked)
+        #expect(AppSettings(defaults: scratch.defaults).askedForProApproval == asked)
+        settings.askedForProApproval = nil
+        #expect(AppSettings(defaults: scratch.defaults).askedForProApproval == nil)
+    }
+
+    /// Which computers went without it is remembered, and is erased with
+    /// everything else about them.
+    @Test func whichComputersHaveNoHighPerformanceIsRememberedAndErased() throws {
+        let scratch = try ThrowawayDefaults()
+        let settings = AppSettings(defaults: scratch.defaults)
+        #expect(settings.computersWithoutHighPerformance.isEmpty)
+        let intel = UUID()
+        settings.computersWithoutHighPerformance = [intel]
+        #expect(AppSettings(defaults: scratch.defaults).computersWithoutHighPerformance == [intel])
+        let shared = UUID()
+        settings.computersWithOwnSession = [shared]
+        #expect(AppSettings(defaults: scratch.defaults).computersWithOwnSession == [shared])
+
+        settings.reset()
+        #expect(settings.computersWithoutHighPerformance.isEmpty)
+        #expect(AppSettings(defaults: scratch.defaults).computersWithoutHighPerformance.isEmpty)
+        #expect(settings.computersWithOwnSession.isEmpty)
+        #expect(AppSettings(defaults: scratch.defaults).computersWithOwnSession.isEmpty)
+    }
+
     @Test func changingOnePreferenceLeavesTheOthersAlone() throws {
         let scratch = try ThrowawayDefaults()
         let settings = AppSettings(defaults: scratch.defaults)

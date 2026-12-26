@@ -47,7 +47,7 @@ targets:
         PRODUCT_NAME: OpenScreens
         PRODUCT_BUNDLE_IDENTIFIER: $(OPENSCREENS_BUNDLE_ID)
         INFOPLIST_FILE: Apps/iOS/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Apps/iOS/OpenScreens.entitlements
+        CODE_SIGN_ENTITLEMENTS: $(OPENSCREENS_IOS_ENTITLEMENTS)
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
@@ -65,6 +65,10 @@ targets:
     platform: iOS
     sources:
       - path: Apps/iOSUITests
+        excludes: ["*.storekit"]
+      # What StoreKit sells to StoreUITests, which look for it in here.
+      - path: Apps/iOSUITests/OpenScreensPro.storekit
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(OPENSCREENS_BUNDLE_ID).uitests

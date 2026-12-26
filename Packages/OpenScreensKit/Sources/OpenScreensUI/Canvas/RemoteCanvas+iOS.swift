@@ -173,10 +173,11 @@ public final class RemoteCanvasView: UIView {
     }
 
     /// Takes keyboard focus as soon as the session is live, so a hardware
-    /// keyboard types into the remote computer without a tap first.
+    /// keyboard types into the remote computer without a tap first. What is
+    /// open over the session keeps it until it is closed.
     private func applyFocus() {
         _ = session.focusRequests
-        guard session.isConnected, window != nil, !isFirstResponder else { return }
+        guard session.isConnected, !session.canvasBridge.isCovered, window != nil, !isFirstResponder else { return }
         becomeFirstResponder()
     }
 
@@ -691,6 +692,8 @@ public final class CanvasBridge {
     public internal(set) var canvasTouches = 0
     /// Whether the trackpad deck is showing under the picture.
     public var isDeckVisible = false
+    /// Whether something is open over the session, which has the keyboard.
+    public internal(set) var isCovered = false
 
     @ObservationIgnored weak var canvas: RemoteCanvasView?
 

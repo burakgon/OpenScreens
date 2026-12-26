@@ -90,7 +90,8 @@ import Testing
             .bullet("**On a Mac.** Its display stays awake."), .bullet("Sound on both."),
             .paragraph("A paragraph about Linux."),
         ])
-        #expect(ReleaseNotes(markdown: text, forMobile: true).blocks == [.bullet("Sound on both.")])
+        #expect(ReleaseNotes(markdown: text, leavingOut: [ReleaseNotes.notOnMobile]).blocks
+            == [.bullet("Sound on both.")])
     }
 
     @Test func linesFromAnotherSystemAreReadTheSame() {
@@ -150,6 +151,48 @@ import Testing
         #expect(log.entries(after: AppVersion("1.0.0"), upTo: older).map(\.version.description) == ["1.1.1", "1.1.0"])
     }
 
+    /// An app that has everything and sells nothing says nothing of what
+    /// another one sells.
+    @Test func whatIsForSaleIsSaidOnlyWhereItIsSold() throws {
+        let text = """
+        ## 1.2.0
+
+        - **Something to
+          buy.** Once.
+          <!-- only where Pro is sold -->
+        - Sound for everyone.
+        """
+        #expect(try #require(ChangeLog(markdown: text).entries.first).notes.blocks
+            == [.bullet("Sound for everyone.")])
+        #expect(try #require(ChangeLog(markdown: text, sellsPro: true).entries.first).notes.blocks
+            == [.bullet("**Something to buy.** Once."), .bullet("Sound for everyone.")])
+    }
+
+    /// Whoever has the Mac app is told that one of the others sells
+    /// something, and that theirs does not. The App Store's app has no call
+    /// to speak of the others.
+    @Test func thatTheOthersSellNothingIsSaidInTheOthers() throws {
+        let text = """
+        ## 1.2.0
+
+        - **Nothing is sold elsewhere.** As before.
+          <!-- not where Pro is sold -->
+        - Sound for everyone.
+        """
+        #expect(try #require(ChangeLog(markdown: text).entries.first).notes.blocks
+            == [.bullet("**Nothing is sold elsewhere.** As before."), .bullet("Sound for everyone.")])
+        #expect(try #require(ChangeLog(markdown: text, sellsPro: true).entries.first).notes.blocks
+            == [.bullet("Sound for everyone.")])
+    }
+
+    /// The App Store's app tells nobody about releases it never had.
+    @Test func aChangeLogCanStartWithALaterRelease() throws {
+        let log = ChangeLog(markdown: "## 1.11.0\n\n- C.\n\n## 1.10.0\n\n- B.\n\n## 1.9.0\n\n- A.")
+        #expect(log.starting(with: try #require(AppVersion("1.10.0"))).entries.map(\.version.description)
+            == ["1.11.0", "1.10.0"])
+        #expect(log.starting(with: try #require(AppVersion("2.0"))).entries.isEmpty)
+    }
+
     @Test func theProjectsOwnChangeLogIsRead() throws {
         // The file at the top of the repository, which is what ships.
         var url = URL(fileURLWithPath: #filePath)
@@ -165,8 +208,10 @@ import Testing
             // misspelt.
             #expect(!everywhere.contains { "\($0)".contains("<!--") }, "\(entry.version)")
             let marks = entry.markdown.components(separatedBy: "<!--").count - 1
-            let mobile = ReleaseNotes(markdown: entry.markdown, forMobile: true).blocks
-            #expect(everywhere.count - mobile.count == marks, "\(entry.version)")
+            let unmarked = ReleaseNotes(
+                markdown: entry.markdown,
+                leavingOut: [ReleaseNotes.notOnMobile, ReleaseNotes.onlyWithPro, ReleaseNotes.notWithPro]).blocks
+            #expect(everywhere.count - unmarked.count == marks, "\(entry.version)")
         }
     }
 }

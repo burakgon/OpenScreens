@@ -3,18 +3,22 @@ import Observation
 import OpenScreensCore
 
 /// The app's asking for a star: where the question stands and whether it is
-/// on show. That is the Mac's to ask; on iPhone and iPad the app does not.
+/// on show. That is the Mac's to ask. On iPhone and iPad the app does not:
+/// what it may ask there is that the App Store asks for a rating.
 ///
-/// ``SupportPrompt`` holds the rule. This keeps what it decides in the
-/// settings, follows the links, and leaves tests and demonstrations out of
-/// it. Nothing here is sent anywhere: whether a star was given is not known
-/// to the app, only that its link was followed.
+/// ``SupportPrompt`` and ``RatingPrompt`` hold the rules. This keeps what
+/// they decide in the settings, follows the links, and leaves tests and
+/// demonstrations out of it. Nothing here is sent anywhere: whether a star
+/// was given is not known to the app, only that its link was followed, and
+/// of a rating it does not hear at all.
 @Observable
 public final class SupportModel {
     @ObservationIgnored private let settings: AppSettings
     /// A test or a demonstration, where nothing is counted and nothing asked.
     /// A test of the question itself turns this off.
     @ObservationIgnored var isQuiet: Bool
+    /// Whether the asking is the App Store's, as on iPhone and iPad.
+    @ObservationIgnored let isTheAppStores: Bool
 
     /// Thanks are on show: the link was followed from the question, and
     /// what is left to say is who to follow.
@@ -23,13 +27,16 @@ public final class SupportModel {
     /// enough for one run of it.
     var hasAskedThisRun = false
 
-    init(settings: AppSettings, isQuiet: Bool) {
+    #if os(iOS)
+    static let isTheAppStoresHere = true
+    #else
+    static let isTheAppStoresHere = false
+    #endif
+
+    init(settings: AppSettings, isQuiet: Bool, isTheAppStores: Bool = SupportModel.isTheAppStoresHere) {
         self.settings = settings
-        #if os(iOS)
-        self.isQuiet = true
-        #else
         self.isQuiet = isQuiet
-        #endif
+        self.isTheAppStores = isTheAppStores
         #if DEBUG && os(macOS)
         // Lets a scripted launch show the question, or its thanks, for a
         // picture of it and to try its buttons. The question is made due in
@@ -65,7 +72,7 @@ public final class SupportModel {
     }
 
     public var showing: Showing? {
-        guard !isQuiet, !hasAskedThisRun else { return nil }
+        guard !isQuiet, !isTheAppStores, !hasAskedThisRun else { return nil }
         if isThanking { return .thanks }
         return settings.supportPrompt.isAsking ? .question : nil
     }
@@ -83,7 +90,23 @@ public final class SupportModel {
     @discardableResult
     func sessionUsed(connectedFor duration: TimeInterval) -> Bool {
         guard !isQuiet else { return false }
-        return settings.supportPrompt.sessionUsed(connectedFor: duration)
+        return isTheAppStores
+            ? settings.ratingPrompt.sessionUsed(connectedFor: duration)
+            : settings.supportPrompt.sessionUsed(connectedFor: duration)
+    }
+
+    /// Whether to have the App Store ask for a rating now, with the person
+    /// back among their computers after a session. Not on a day on which they
+    /// were asked to buy something: one question is enough.
+    func asksForRating(at now: Date = .now, calendar: Calendar = .current) -> Bool {
+        guard !isQuiet, isTheAppStores, settings.ratingPrompt.isDue(at: now) else { return false }
+        if let lastAsked = settings.proPrompt.lastAsked, calendar.isDate(lastAsked, inSameDayAs: now) { return false }
+        return settings.highPerformanceAllowance.isToSayUsedUp(at: now, calendar: calendar)
+    }
+
+    /// The App Store was asked to.
+    func askedForRating(at now: Date = .now) {
+        settings.ratingPrompt.wasAsked(at: now)
     }
 
     /// The link to the project's page was followed.
@@ -91,14 +114,14 @@ public final class SupportModel {
     /// - Parameter fromQuestion: From the question in the library, which
     ///   then says thanks in the same place.
     public func followedStarLink(fromQuestion: Bool = false) {
-        guard !isQuiet else { return }
+        guard !isQuiet, !isTheAppStores else { return }
         if fromQuestion { isThanking = true }
         settings.supportPrompt.followStarLink()
     }
 
     /// The answer to the question was "not now".
     public func notNow() {
-        guard !isQuiet else { return }
+        guard !isQuiet, !isTheAppStores else { return }
         settings.supportPrompt.decline()
     }
 

@@ -74,6 +74,9 @@ public struct SettingsView: View {
         NavigationStack {
             List {
                 StarSection()
+                if model.pro.isForSale {
+                    ProSection()
+                }
                 Section {
                     link("General", "gearshape") { GeneralSettingsPane() }
                     link("Connection Defaults", "slider.horizontal.3") { DefaultConnectionPane() }
@@ -654,6 +657,8 @@ struct LibraryBackupDocument: FileDocument {
 // MARK: - About
 
 struct AboutPane: View {
+    @Environment(AppModel.self) private var model
+
     private var version: String {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "1.0"
@@ -671,7 +676,7 @@ struct AboutPane: View {
                     Text(version)
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                    Text("Free and open-source remote desktop for Mac, iPhone and iPad.")
+                    Text("Open-source remote desktop for Mac, iPhone and iPad.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

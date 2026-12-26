@@ -113,7 +113,7 @@ struct SupportCard: View {
     }
 
     private var title: LocalizedStringKey {
-        showing == .question ? "OpenScreens is free and open source" : "Thank you"
+        showing == .question ? "OpenScreens for Mac is free and open source" : "Thank you"
     }
 
     private var detail: LocalizedStringKey {
@@ -376,7 +376,7 @@ struct SupportBand: View {
             Image(systemName: "star.fill")
                 .foregroundStyle(.yellow)
                 .accessibilityHidden(true)
-            Text("OpenScreens is free and open source. A star on GitHub is how other people find it.")
+            Text("OpenScreens for Mac is free and open source. A star on GitHub is how other people find it.")
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -391,6 +391,13 @@ struct SupportBand: View {
 struct StarSection: View {
     @Environment(AppModel.self) private var model
 
+    /// Nothing is called free beside something that is for sale.
+    private var reason: LocalizedStringKey {
+        model.pro.isForSale
+            ? "Open source. A star is how other people find it."
+            : "Free and open source. A star is how other people find it."
+    }
+
     var body: some View {
         Section {
             Link(destination: AppLinks.repository) {
@@ -398,7 +405,7 @@ struct StarSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Star OpenScreens on GitHub")
                             .foregroundStyle(Color.primary)
-                        Text("Free and open source. A star is how other people find it.")
+                        Text(reason)
                             .font(.callout)
                             .foregroundStyle(Color.secondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -90,6 +90,65 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 15), "it cannot be saved to Photos")
     }
 
+    /// What the app plays sound in the background for, step by step as App
+    /// Review is told to look at it: the tune, the session in Picture in
+    /// Picture, and the app left.
+    func testTheTuneGoesOnInPictureInPicture() async throws {
+        app.launch()
+        XCTAssertTrue(offer.waitForExistence(timeout: 20))
+        offer.tap()
+        let screen = try await screen()
+        // The fourth of the five buttons along the bottom opens Music.
+        let width = screen.frame.width
+        screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5 + min(width - 16, 440) / 5 / width, dy: 0.97)).tap()
+        try await Task.sleep(for: .seconds(1))
+        let play = try XCTUnwrap(ScreenPicture().middleOfBlueButton, "Music has no Play")
+        app.coordinate(withNormalizedOffset: play).tap()
+        try await Task.sleep(for: .seconds(1))
+        let playing = try ScreenPicture()
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertNotEqual(try ScreenPicture().bytes, playing.bytes, "nothing plays")
+
+        showControls()
+        let pictureInPicture = app.buttons["Picture in Picture"].firstMatch
+        try XCTSkipUnless(pictureInPicture.waitForExistence(timeout: 5), "this simulator has no Picture in Picture")
+        pictureInPicture.tap()
+        try await Task.sleep(for: .seconds(2))
+        XCUIDevice.shared.press(.home)
+        try await Task.sleep(for: .seconds(10))
+        // Nothing on the Home Screen moves but what is in the window.
+        for _ in 0..<3 {
+            let before = try ScreenPicture()
+            try await Task.sleep(for: .milliseconds(700))
+            XCTAssertNotEqual(try ScreenPicture().bytes, before.bytes, "the window stands still")
+        }
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = "Picture in Picture over the Home Screen"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Whoever leaves the app without that window finds everything as it was.
+    ///
+    /// Whether iOS suspended the app meanwhile cannot be seen here. A test
+    /// keeps its app running, and the Simulator any app that has played
+    /// something.
+    func testASessionIsThereAfterTheAppWasLeft() async throws {
+        app.launch()
+        XCTAssertTrue(offer.waitForExistence(timeout: 20))
+        offer.tap()
+        _ = try await screen()
+        XCUIDevice.shared.press(.home)
+        try await Task.sleep(for: .seconds(5))
+        app.activate()
+        let screen = try await screen()
+
+        let before = screen.screenshot().pngRepresentation
+        screen.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)).tap()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertNotEqual(screen.screenshot().pngRepresentation, before, "it does nothing any more")
+    }
+
     /// Whoever has computers of their own finds it in Settings.
     func testItIsOpenedFromSettings() async throws {
         app.launchEnvironment["OPENSCREENS_SAMPLE_DATA"] = "1"
@@ -102,5 +161,51 @@ final class DemoUITests: XCTestCase {
         _ = try await screen()
         disconnect()
         XCTAssertTrue(app.staticTexts["Mac Studio"].waitForExistence(timeout: 10))
+    }
+}
+
+/// The screen as it looks now, a pixel for each point.
+@MainActor
+private struct ScreenPicture {
+    let bytes: [UInt8]
+    private let width: Int
+    private let height: Int
+
+    init() throws {
+        // Drawn anew, which turns it the way the device is held.
+        let picture = XCUIScreen.main.screenshot().image
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let upright = try XCTUnwrap(UIGraphicsImageRenderer(size: picture.size, format: format).image { _ in
+            picture.draw(at: .zero)
+        }.cgImage)
+        let (width, height) = (upright.width, upright.height)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(upright, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        (self.bytes, self.width, self.height) = (bytes, width, height)
+    }
+
+    /// The button that starts the tune, in parts of the screen: the one
+    /// place that is Music's blue for as far as a button is wide. Its icons
+    /// are smaller.
+    var middleOfBlueButton: CGVector? {
+        let blue = [47, 122, 196]
+        for row in 0..<height {
+            var run = 0
+            for column in 0..<width {
+                let pixel = (row * width + column) * 4
+                let isBlue = (0..<3).allSatisfy { abs(Int(bytes[pixel + $0]) - blue[$0]) < 24 }
+                run = isBlue ? run + 1 : 0
+                guard run == 70 else { continue }
+                // Its upper edge, which is without its rounded corners.
+                return CGVector(dx: (Double(column) - 25) / Double(width), dy: (Double(row) + 15) / Double(height))
+            }
+        }
+        return nil
     }
 }

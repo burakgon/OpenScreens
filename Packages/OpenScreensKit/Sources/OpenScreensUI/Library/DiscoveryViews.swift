@@ -8,13 +8,16 @@ struct NearbyContent: View {
 
     var body: some View {
         let computers = model.nearbyComputers.filter { $0.matches(searchText) }
-        if !computers.isEmpty {
-            DiscoveredList(computers: computers)
-        } else if !searchText.isEmpty {
-            ContentUnavailableView.search(text: searchText)
-        } else {
-            emptyState
+        Group {
+            if !computers.isEmpty {
+                DiscoveredList(computers: computers)
+            } else if !searchText.isEmpty {
+                ContentUnavailableView.search(text: searchText)
+            } else {
+                emptyState
+            }
         }
+        .onAppear { model.lookNearby() }
     }
 
     @ViewBuilder

@@ -1,0 +1,44 @@
+{
+  "appPolicies" : {
+    "eula" : "",
+    "policies" : [
+      {
+        "locale" : "en_US",
+        "policyText" : "",
+        "policyURL" : ""
+      }
+    ]
+  },
+  "identifier" : "0E5C4B7A",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "14.99",
+      "familyShareable" : false,
+      "internalID" : "5A7D21C4",
+      "localizations" : [
+        {
+          "description" : "High Performance without a daily limit.",
+          "displayName" : "OpenScreens Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "com.burakgon.openscreens.pro.lifetime",
+      "referenceName" : "OpenScreens Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_locale" : "en_US",
+    "_storefront" : "USA"
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

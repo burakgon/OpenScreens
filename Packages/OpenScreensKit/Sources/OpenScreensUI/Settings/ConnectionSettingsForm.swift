@@ -7,6 +7,8 @@ import SwiftUI
 /// live session inspector — so a setting looks and reads the same wherever it
 /// is changed.
 struct ConnectionSettingsForm: View {
+    /// Knows whether there is only so much High Performance in a day.
+    @Environment(AppModel.self) private var model: AppModel?
     @Binding var settings: ConnectionSettings
     /// The kind of computer being configured, which decides what is offered.
     var kind: ComputerKind = .mac
@@ -239,7 +241,7 @@ struct ConnectionSettingsForm: View {
             Text("Picture")
         } footer: {
             if kind.isApple {
-                Text(settings.quality.summary)
+                Text(withTheDaysLimit(settings.quality.summary))
             } else {
                 Text("\(settings.quality.summary) Fit This Display works with a server that has a desktop of its own to resize, such as TigerVNC. A server that shares a real screen keeps that screen's size.")
             }
@@ -506,6 +508,16 @@ struct ConnectionSettingsForm: View {
         #endif
     }
 
+    /// Says where High Performance is chosen that there is only so much of it
+    /// in a day, if there is. Whoever chooses it is to know before it runs
+    /// out.
+    private func withTheDaysLimit(_ footer: String) -> String {
+        guard isHighPerformance, model?.highPerformance.isLimited == true else { return footer }
+        let minutes = Int(HighPerformanceAllowance.Rule.perDay / 60)
+        return RemoteSession.sentences(
+            footer, String(localized: "Without OpenScreens Pro it runs for \(minutes) minutes a day."))
+    }
+
     /// Adds what becomes of the shortcuts this device keeps for itself. A Mac
     /// can be asked for them; an iPad gives them to no app, whatever it asks.
     private func withHotKeys(_ footer: String) -> String {
@@ -533,7 +545,7 @@ struct ConnectionSettingsForm: View {
             Text("Clipboard & Privacy")
         } footer: {
             if kind.isApple {
-                Text("Curtain Mode hides the remote Mac's own display behind a lock screen while you work.")
+                Text("Curtain Mode hides the remote Mac's own display behind a lock screen while you work. It needs Remote Management turned on in that Mac's Sharing settings: Screen Sharing alone does not offer it.")
             }
         }
     }

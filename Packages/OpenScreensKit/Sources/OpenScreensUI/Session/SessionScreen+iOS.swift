@@ -8,11 +8,23 @@ import UIKit
 /// can be seen on, and the controls out of its way.
 struct SessionScreen: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
     let session: RemoteSession
     let onClose: () -> Void
 
+    /// What tells this window from another one the session is in as well.
+    @State private var windowID = UUID()
     @State private var showsCurtainPrompt = false
     @State private var showsSettings = false
+    @State private var proOccasion: ProOccasion?
+    // Here and not with the controls that open them. Those are gone while a
+    // session connects again, as it does by itself when the day's High
+    // Performance is used up, and a text being written or files being copied
+    // would go with them.
+    @State private var screenshotURL: URL?
+    @State private var showsTypeText = false
+    @State private var showsFilePicker = false
+    @State private var showsFiles = false
     @State private var showsCloseConfirmation = false
     /// Whether the trackpad deck is out. Nil leaves it to how the device is
     /// being held.
@@ -55,6 +67,12 @@ struct SessionScreen: View {
 
     private var display: ExternalDisplay { .shared }
 
+    /// Whether something is open over the session.
+    private var isCovered: Bool {
+        showsSettings || proOccasion != nil || showsTypeText || showsFiles || showsFilePicker || screenshotURL != nil
+            || showsCurtainPrompt || showsCloseConfirmation
+    }
+
     var body: some View {
         Group {
             if display.isConnected {
@@ -62,8 +80,11 @@ struct SessionScreen: View {
                 // a laptop's screen.
                 ExternalDisplayControls(
                     session: session,
+                    isCovered: isCovered,
                     onCurtain: toggleCurtain,
+                    onFiles: { showsFiles = true },
                     onSettings: { showsSettings = true },
+                    onPro: showPro,
                     onClose: requestClose)
             } else {
                 onPhone
@@ -97,6 +118,29 @@ struct SessionScreen: View {
         .sheet(isPresented: $showsSettings) {
             SessionSettingsSheet(session: session)
         }
+        .sheet(item: $proOccasion) { occasion in
+            ProSheet(occasion: occasion)
+                .environment(model)
+        }
+        .sheet(item: $screenshotURL) { url in
+            ScreenshotShareSheet(url: url)
+        }
+        .sheet(isPresented: $showsTypeText) {
+            TypeTextSheet(session: session)
+        }
+        .sheet(isPresented: $showsFiles, onDismiss: giveTheKeyboardBack) {
+            FileBrowserView(computer: session.computer)
+                .environment(model)
+        }
+        .fileImporter(
+            isPresented: $showsFilePicker, allowedContentTypes: [.item, .folder],
+            allowsMultipleSelection: true
+        ) { result in
+            if case .success(let urls) = result {
+                session.sendFiles(urls)
+            }
+            giveTheKeyboardBack()
+        }
         .alert("Couldn’t Start Picture in Picture", isPresented: Binding(
             get: { pictureInPicture?.startFailure != nil },
             set: { if !$0 { pictureInPicture?.startFailure = nil } }
@@ -112,6 +156,9 @@ struct SessionScreen: View {
         ) {
             Button("Disconnect", role: .destructive, action: onClose)
             Button("Cancel", role: .cancel) {}
+        }
+        .onChange(of: isCovered, initial: true) { _, isCovered in
+            bridge.isCovered = isCovered
         }
         .onChange(of: session.isConnected, initial: true) { _, connected in
             UIApplication.shared.isIdleTimerDisabled = connected && model.settings.keepsDisplayAwake
@@ -130,8 +177,21 @@ struct SessionScreen: View {
             UIApplication.shared.isIdleTimerDisabled = false
             pictureInPicture?.end()
         }
-        .onAppear { display.session = session }
+        // A window goes into the background before it is closed.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            session.window(windowID, isOnScreen: phase != .background)
+        }
+        .onAppear {
+            display.session = session
+            // As it says that it is not when it goes, for a view that comes
+            // back with nothing else changed.
+            session.window(windowID, isOnScreen: scenePhase != .background)
+        }
         .onDisappear {
+            session.window(windowID, isOnScreen: false)
+            // What was open here went with it. The session may be in a second
+            // window, which has the keyboard now.
+            bridge.isCovered = false
             if display.session === session {
                 display.session = nil
             }
@@ -156,6 +216,12 @@ struct SessionScreen: View {
         }
     }
 
+    /// Opens the page that sells Pro, with what there is to say of this
+    /// session. That is settled here, and stays when Pro is bought on it.
+    private func showPro() {
+        proOccasion = ProOccasion(from: session)
+    }
+
     /// The session on the phone's own screen, with the deck under it when
     /// there is one.
     private var onPhone: some View {
@@ -170,7 +236,7 @@ struct SessionScreen: View {
                     PictureInPictureLayer(pictureInPicture: pictureInPicture)
                 }
 
-                SessionView(session: session, onClose: onClose)
+                SessionView(session: session, onPro: showPro, onClose: onClose)
 
                 if deckVisible {
                     Group {
@@ -210,10 +276,23 @@ struct SessionScreen: View {
                         pictureInPicture: session.settings.pictureInPicture == .onDemand ? pictureInPicture : nil,
                         onToggleDeck: { deckChoice = !deckVisible },
                         onCurtain: toggleCurtain,
+                        onScreenshot: { screenshotURL = $0 },
+                        onTypeText: { showsTypeText = true },
+                        onFiles: { showsFiles = true },
+                        onSendFiles: { showsFilePicker = true },
                         onSettings: { showsSettings = true },
+                        onPro: showPro,
                         onClose: requestClose)
                         .ignoresSafeArea()
                 }
+            }
+            // Away from the controls, and above a keyboard or the deck.
+            .overlay(alignment: controlsAreAtTheTop ? .bottom : .top) {
+                HighPerformanceNotice(session: session, isCovered: isCovered, onPro: showPro)
+                    .padding(.horizontal, 12)
+                    .padding(.top, controlsAreAtTheTop ? 0 : 8)
+                    .padding(.bottom, controlsAreAtTheTop
+                        ? max(bridge.bottomObstruction - geometry.safeAreaInsets.bottom, 0) + 8 : 0)
             }
         }
         // Keep the parent geometry stable too. The canvas handles corner
@@ -260,12 +339,23 @@ struct SessionScreen: View {
         return min(max(size.height * 0.36, 220), 360)
     }
 
+    private var controlsAreAtTheTop: Bool {
+        model.settings.sessionControlsEdge == .top
+    }
+
     private func toggleCurtain() {
         if session.isCurtained {
             session.setCurtain(false)
         } else {
             showsCurtainPrompt = true
         }
+    }
+
+    /// Has the picture take what is typed again, after something that was
+    /// open over it. With the desktop on a display of its own that is the
+    /// trackpad's.
+    private func giveTheKeyboardBack() {
+        if !display.isConnected { session.requestKeyboardFocus() }
     }
 
     private func requestClose() {
@@ -336,7 +426,12 @@ struct SessionControls: View {
     let pictureInPicture: PictureInPicture?
     let onToggleDeck: () -> Void
     let onCurtain: () -> Void
+    let onScreenshot: (URL?) -> Void
+    let onTypeText: () -> Void
+    let onFiles: () -> Void
+    let onSendFiles: () -> Void
     let onSettings: () -> Void
+    let onPro: () -> Void
     let onClose: () -> Void
 
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverOn
@@ -346,10 +441,6 @@ struct SessionControls: View {
     /// Whether the controls have been touched since they came out.
     @State private var wasUsed = false
     @State private var dragOffset = CGSize.zero
-    @State private var screenshotURL: URL?
-    @State private var showsTypeText = false
-    @State private var showsFilePicker = false
-    @State private var showsFiles = false
 
     private var bridge: CanvasBridge { session.canvasBridge }
     private var staysOut: Bool { model.settings.keepsSessionControlsVisible }
@@ -397,25 +488,6 @@ struct SessionControls: View {
         .onChange(of: bridge.canvasTouches) {
             // Back to the remote screen: the controls have done their work.
             isOut = false
-        }
-        .sheet(item: $screenshotURL) { url in
-            ScreenshotShareSheet(url: url)
-        }
-        .sheet(isPresented: $showsTypeText) {
-            TypeTextSheet(session: session)
-        }
-        .sheet(isPresented: $showsFiles, onDismiss: { session.requestKeyboardFocus() }) {
-            FileBrowserView(computer: session.computer)
-                .environment(model)
-        }
-        .fileImporter(
-            isPresented: $showsFilePicker, allowedContentTypes: [.item, .folder],
-            allowsMultipleSelection: true
-        ) { result in
-            if case .success(let urls) = result {
-                session.sendFiles(urls)
-            }
-            session.requestKeyboardFocus()
         }
     }
 
@@ -631,27 +703,22 @@ struct SessionControls: View {
             if session.hasModes {
                 Menu("Mode", systemImage: session.activeQuality.symbolName) {
                     QualityMenuItems(session: session)
+                    HighPerformanceMenuItems(session: session, onPro: onPro)
                 }
             }
             RemoteActionMenuItems(session: session, onCurtain: onCurtain)
-            Button("Type Text…", systemImage: "text.cursor") {
-                showsTypeText = true
-            }
-            .disabled(!session.canSendInput)
+            Button("Type Text…", systemImage: "text.cursor", action: onTypeText)
+                .disabled(!session.canSendInput)
             if !session.isDemo {
-                Button("Browse Files…", systemImage: "folder") {
-                    showsFiles = true
-                }
+                Button("Browse Files…", systemImage: "folder", action: onFiles)
             }
             if session.fileTransfers.canUpload {
-                Button("Send Files…", systemImage: "arrow.up.doc") {
-                    showsFilePicker = true
-                }
-                .disabled(!session.canDropFiles)
+                Button("Send Files…", systemImage: "arrow.up.doc", action: onSendFiles)
+                    .disabled(!session.canDropFiles)
             }
             Divider()
             Button("Take Screenshot", systemImage: "camera") {
-                screenshotURL = Self.writeScreenshot(of: session, scale: displayScale)
+                onScreenshot(Self.writeScreenshot(of: session, scale: displayScale))
             }
             @Bindable var settings = model.settings
             Toggle(isOn: $settings.showsStatisticsOverlay) {
@@ -772,14 +839,15 @@ private struct ToolbarButton: View {
 /// trackpad, because the phone is what is in the hand and the display cannot
 /// be touched.
 private struct ExternalDisplayControls: View {
-    @Environment(AppModel.self) private var model
     let session: RemoteSession
+    let isCovered: Bool
     let onCurtain: () -> Void
+    let onFiles: () -> Void
     let onSettings: () -> Void
+    let onPro: () -> Void
     let onClose: () -> Void
 
     @State private var showsKeyboard = false
-    @State private var showsFiles = false
 
     var body: some View {
         ZStack {
@@ -799,6 +867,7 @@ private struct ExternalDisplayControls: View {
                     + geometry.safeAreaInsets.trailing - 2 * side - 20
                 VStack(spacing: 10) {
                     bar
+                    HighPerformanceNotice(session: session, isCovered: isCovered, onPro: onPro)
                     // A trackpad is wider than it is tall, however the phone
                     // is held. Upright that leaves the bottom of the screen
                     // over, which is where the keyboard comes up.
@@ -817,7 +886,7 @@ private struct ExternalDisplayControls: View {
             if !session.isConnected {
                 Color.black.opacity(0.6)
                     .ignoresSafeArea()
-                SessionStatusOverlay(session: session, onClose: onClose)
+                SessionStatusOverlay(session: session, onPro: onPro, onClose: onClose)
             }
         }
         .environment(\.colorScheme, .dark)
@@ -830,16 +899,12 @@ private struct ExternalDisplayControls: View {
         .task(id: session.id) {
             await session.startWhenCanvasIsReady()
         }
-        .sheet(isPresented: $showsFiles) {
-            FileBrowserView(computer: session.computer)
-                .environment(model)
-        }
     }
 
     /// The screen below the strip, drawn as a trackpad and working as one.
     private var trackpad: some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return TypingTrackpad(session: session, showsKeyboard: $showsKeyboard)
+        return TypingTrackpad(session: session, isCovered: isCovered, showsKeyboard: $showsKeyboard)
             .background {
                 shape.fill(LinearGradient(
                     colors: [Color(white: 0.25), Color(white: 0.2)],
@@ -893,9 +958,15 @@ private struct ExternalDisplayControls: View {
                 Menu {
                     ClipboardMenuItems(session: session)
                     Divider()
+                    if session.hasModes {
+                        Menu("Mode", systemImage: session.activeQuality.symbolName) {
+                            QualityMenuItems(session: session)
+                            HighPerformanceMenuItems(session: session, onPro: onPro)
+                        }
+                    }
                     RemoteActionMenuItems(session: session, onCurtain: onCurtain)
-                    Button("Browse Files…", systemImage: "folder") {
-                        showsFiles = true
+                    if !session.isDemo {
+                        Button("Browse Files…", systemImage: "folder", action: onFiles)
                     }
                     Divider()
                     Button("Connection Settings…", systemImage: "slider.horizontal.3", action: onSettings)
@@ -917,16 +988,21 @@ private struct ExternalDisplayControls: View {
 /// The trackpad, which is also what the phone's keyboard types into.
 private struct TypingTrackpad: UIViewRepresentable {
     let session: RemoteSession
+    /// Whether something is open over it, which has the keyboard then.
+    let isCovered: Bool
     @Binding var showsKeyboard: Bool
 
     func makeUIView(context: Context) -> TypingTrackpadView {
-        TypingTrackpadView(session: session)
+        let view = TypingTrackpadView(session: session)
+        view.isCovered = isCovered
+        return view
     }
 
     func updateUIView(_ view: TypingTrackpadView, context: Context) {
         view.onKeyboardHidden = { [$showsKeyboard] in
             $showsKeyboard.wrappedValue = false
         }
+        view.isCovered = isCovered
         view.setSoftwareKeyboardVisible(showsKeyboard)
     }
 }
@@ -945,6 +1021,8 @@ final class TypingTrackpadView: UIView, UIKeyInput {
     /// Told when the keyboard goes away by itself, to keep the button that
     /// brings it out in step.
     var onKeyboardHidden: (() -> Void)?
+    /// Whether something is open over the trackpad, whose the keyboard is.
+    var isCovered = false
     private lazy var accessory: UIView = makeAccessory()
     /// Whether the phone's own keyboard is up. While it is not, an empty
     /// view stands in for it, so that the trackpad keeps the keyboard focus
@@ -973,7 +1051,7 @@ final class TypingTrackpadView: UIView, UIKeyInput {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override var canBecomeFirstResponder: Bool { true }
+    override var canBecomeFirstResponder: Bool { !isCovered }
 
     override var inputView: UIView? { showsSoftwareKeyboard ? nil : emptyInputView }
 

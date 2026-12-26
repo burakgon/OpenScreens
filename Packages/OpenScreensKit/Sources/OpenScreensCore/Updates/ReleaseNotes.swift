@@ -27,11 +27,20 @@ public struct ReleaseNotes: Equatable, Sendable {
     /// Comments are not shown, here or on GitHub.
     public static let notOnMobile = "not on iPhone and iPad"
 
+    /// The same about what only an app that sells OpenScreens Pro has
+    /// something of. Every other build says nothing of Pro.
+    public static let onlyWithPro = "only where Pro is sold"
+
+    /// The same about what is no news where Pro is sold: that the other apps
+    /// sell nothing. Those say it, so that nobody has to hear from somebody
+    /// else that there is something to buy in one of them.
+    public static let notWithPro = "not where Pro is sold"
+
     /// Reads notes written in Markdown.
     ///
-    /// - Parameter forMobile: Leaves out what iPhone and iPad have nothing
-    ///   of.
-    public init(markdown: String, forMobile: Bool = false) {
+    /// - Parameter marks: What is written about the changes to leave out,
+    ///   such as ``notOnMobile``.
+    public init(markdown: String, leavingOut marks: Set<String> = []) {
         var blocks: [Block] = []
         /// The lines of the paragraph or list item being put together.
         var pending: [String] = []
@@ -39,7 +48,7 @@ public struct ReleaseNotes: Equatable, Sendable {
 
         func flush() {
             let (text, comments) = Self.apart(pending.joined(separator: " "))
-            if !text.isEmpty, !(forMobile && comments.contains(Self.notOnMobile)) {
+            if !text.isEmpty, marks.isDisjoint(with: comments) {
                 blocks.append(pendingIsBullet ? .bullet(text) : .paragraph(text))
             }
             pending = []
@@ -96,14 +105,16 @@ public struct ChangeLog: Equatable, Sendable {
         public var version: AppVersion
         /// The Markdown under the release's heading.
         public var markdown: String
+        /// Whether the app it is shown in sells OpenScreens Pro.
+        var sellsPro = false
 
-        /// What there is to say of it on the device this runs on.
+        /// What there is to say of it in this app, on the device it runs on.
         public var notes: ReleaseNotes {
+            var marks: Set<String> = [sellsPro ? ReleaseNotes.notWithPro : ReleaseNotes.onlyWithPro]
             #if os(iOS)
-            ReleaseNotes(markdown: markdown, forMobile: true)
-            #else
-            ReleaseNotes(markdown: markdown)
+            marks.insert(ReleaseNotes.notOnMobile)
             #endif
+            return ReleaseNotes(markdown: markdown, leavingOut: marks)
         }
     }
 
@@ -112,7 +123,10 @@ public struct ChangeLog: Equatable, Sendable {
 
     /// Reads a change log in which each release is a second-level heading
     /// with its version for a title: `## 1.2.0`.
-    public init(markdown: String) {
+    ///
+    /// - Parameter sellsPro: Whether the app it is shown in sells OpenScreens
+    ///   Pro.
+    public init(markdown: String, sellsPro: Bool = false) {
         var entries: [Entry] = []
         var version: AppVersion?
         var lines: [Substring] = []
@@ -120,7 +134,7 @@ public struct ChangeLog: Equatable, Sendable {
         func close() {
             if let version {
                 let body = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                entries.append(Entry(version: version, markdown: body))
+                entries.append(Entry(version: version, markdown: body, sellsPro: sellsPro))
             }
             lines = []
         }
@@ -137,6 +151,14 @@ public struct ChangeLog: Equatable, Sendable {
         }
         close()
         self.entries = entries
+    }
+
+    /// Without the releases before `version`, for somebody who can have had
+    /// none of them.
+    public func starting(with version: AppVersion) -> ChangeLog {
+        var log = self
+        log.entries.removeAll { $0.version < version }
+        return log
     }
 
     public func entry(for version: AppVersion) -> Entry? {

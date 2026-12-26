@@ -39,6 +39,41 @@ struct SettingsFollowingTests {
         #expect(await SessionTesting.waitUntil(timeout: .seconds(5)) { !model.sync.isEnabled })
     }
 
+    /// An iPhone or iPad asks about the local network as soon as an app
+    /// looks for computers there, and that is for when somebody goes to look.
+    @Test func theLocalNetworkIsLeftAloneUntilSomebodyLooks() throws {
+        let model = try SessionTesting.model(tailscale: TailscaleDirectory(source: { nil }))
+        defer { model.resignActive() }
+        model.settings.showsNearbyComputers = true
+        #expect(!AppModel.looksNearby(model.settings, asksFirst: true))
+        #expect(AppModel.looksNearby(model.settings, asksFirst: false))
+
+        model.lookNearby()
+        #expect(AppModel.looksNearby(model.settings, asksFirst: true))
+        model.settings.showsNearbyComputers = false
+        #expect(!AppModel.looksNearby(model.settings, asksFirst: true))
+        #expect(!AppModel.looksNearby(model.settings, asksFirst: false))
+    }
+
+    /// Whoever refused the app their network was not told that this is why a
+    /// computer on it does not answer. Only looking finds that out. A
+    /// computer somewhere else is no reason to look, and to be asked.
+    @Test(arguments: [
+        ("mac.local", "", true), ("192.168.1.42", "", true), ("example.com", "", false),
+        ("studio.tail1234.ts.net", "", false),
+        // With a tunnel it is the SSH server that did not answer.
+        ("192.168.1.42", "example.com", false), ("example.com", "10.0.0.7", true),
+    ])
+    func aComputerThatDoesNotAnswerIsAReasonToLook(host: String, tunnel: String, looks: Bool) throws {
+        let model = try SessionTesting.model(tailscale: TailscaleDirectory(source: { nil }))
+        defer { model.resignActive() }
+        var computer = Computer(name: "Mac", host: host, kind: .mac)
+        computer.ssh.isEnabled = !tunnel.isEmpty
+        computer.ssh.host = tunnel
+        model.couldNotReach(computer)
+        #expect(model.settings.hasLookedNearby == looks)
+    }
+
     /// The first look at the settings was taken for the state the model was
     /// built with, whatever had been changed before it.
     @Test func aChangeMadeAtOnceIsNotMissed() async throws {

@@ -1,4 +1,7 @@
 import OpenScreensCore
+#if os(iOS)
+import StoreKit
+#endif
 import SwiftUI
 
 /// The library: every saved computer, organised by the sidebar.
@@ -26,6 +29,16 @@ public struct LibraryView: View {
     /// Whether Settings was closed to open the demo computer.
     @State private var opensDemoNext = false
     @State private var filesComputer: Computer?
+    @State private var proOccasion: ProOccasion?
+    @Environment(\.requestReview) private var requestReview
+
+    /// What the app asks of its own accord, once the session that was closed
+    /// is off the screen: one thing at most, and seldom any.
+    private enum Question {
+        case pro, rating
+    }
+
+    @State private var asksNext: Question?
     #endif
 
     /// - Parameter section: The section of the library to open at.
@@ -132,12 +145,13 @@ public struct LibraryView: View {
         }
         #endif
         #if os(iOS)
-        .fullScreenCover(item: $presented) { presented in
+        .fullScreenCover(item: $presented, onDismiss: askWhatIsDue) { presented in
             let session = presented.session
             SessionScreen(session: session) {
-                model.sessions.close(session)
+                let question = close(session)
                 // One that was ended for another says so too.
                 if self.presented?.session === session {
+                    asksNext = question
                     self.presented = nil
                 }
             }
@@ -161,8 +175,40 @@ public struct LibraryView: View {
             FileBrowserView(computer: computer)
                 .environment(model)
         }
+        .sheet(item: $proOccasion) { occasion in
+            ProSheet(occasion: occasion)
+                .environment(model)
+        }
         #endif
     }
+
+    #if os(iOS)
+    /// - Returns: What there is to ask of the person, now that they have
+    ///   closed the session themselves. Nothing after one that did not go
+    ///   well.
+    private func close(_ session: RemoteSession) -> Question? {
+        let opensPro = model.highPerformance.opensPage(after: session)
+        let wentWell = session.isConnected
+        model.sessions.close(session)
+        if opensPro { return .pro }
+        return wentWell && model.support.asksForRating() ? .rating : nil
+    }
+
+    private func askWhatIsDue() {
+        guard let question = asksNext else { return }
+        asksNext = nil
+        // Somebody who follows a link, or has a shortcut open a computer
+        // meanwhile, has something else in mind.
+        guard pendingExternalTarget == nil, presented == nil else { return }
+        switch question {
+        case .pro:
+            proOccasion = .afterSession
+        case .rating:
+            model.support.askedForRating()
+            requestReview()
+        }
+    }
+    #endif
 
     // MARK: - Content
 
@@ -267,6 +313,10 @@ public struct LibraryView: View {
         let isCompact = model.settings.libraryCardSize == .compact
         let spacing: CGFloat = isCompact ? 8 : 12
         return ScrollView {
+            #if os(iOS)
+            HighPerformanceStatus(computers: computers) { proOccasion = .visit }
+                .padding(.horizontal, 20)
+            #endif
             if model.settings.groupsLibraryByTag {
                 let sections = LibraryTagSection.group(computers)
                 VStack(alignment: .leading, spacing: isCompact ? 14 : 18) {
@@ -382,6 +432,11 @@ public struct LibraryView: View {
 
     private func list(_ computers: [Computer]) -> some View {
         List(selection: $selection) {
+            #if os(iOS)
+            HighPerformanceStatus(computers: computers) { proOccasion = .visit }
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+            #endif
             ForEach(computers) { computer in
                 ComputerRow(computer: computer)
                     .tag(computer.id)
@@ -751,6 +806,7 @@ extension EnvironmentValues {
 // MARK: - Empty state
 
 private struct EmptyLibraryView: View {
+    @Environment(AppModel.self) private var model
     let onAdd: () -> Void
     let onQuickConnect: () -> Void
     let onDemo: () -> Void
@@ -811,7 +867,11 @@ private struct EmptyLibraryView: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 tip("macbook", "On the Mac you want to control, turn on Screen Sharing in System Settings › General › Sharing.")
-                tip("bolt.fill", "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit.")
+                // Where there is only so much of it in a day, that is said
+                // with the first word of it.
+                tip("bolt.fill", model.highPerformance.isLimited
+                    ? "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit. It is free for \(HighPerformanceMeter.minutesPerDay) minutes a day."
+                    : "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit.")
                 tip("lock.fill", "Away from home? Connect over Tailscale or through an SSH tunnel.")
             }
             .padding(.top, 8)

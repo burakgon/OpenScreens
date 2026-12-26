@@ -45,7 +45,7 @@ if [ -z "$NOTES" ]; then
 
 ---
 
-OpenScreens is free. If it is useful to you, a ★ on [the project's page](https://github.com/burakgon/OpenScreens) is how other people find it, and [GitHub](https://github.com/burakgon), [X](https://x.com/bgnceo) and [LinkedIn](https://www.linkedin.com/in/burak-g%C3%B6nc%C3%BC-66a01086) are where what comes next is said first.
+The Mac app and the source are free. If OpenScreens is useful to you, a ★ on [the project's page](https://github.com/burakgon/OpenScreens) is how other people find it, and [GitHub](https://github.com/burakgon), [X](https://x.com/bgnceo) and [LinkedIn](https://www.linkedin.com/in/burak-g%C3%B6nc%C3%BC-66a01086) are where what comes next is said first.
 FOOT
 fi
 

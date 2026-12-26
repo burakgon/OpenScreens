@@ -5,7 +5,10 @@ import SwiftUI
 /// progress, a credential form, or what went wrong. Connected to a Mac at
 /// its login window, an offer to log in.
 struct SessionStatusOverlay: View {
+    @Environment(AppModel.self) private var model
     let session: RemoteSession
+    /// Leads to OpenScreens Pro, in an app that sells it.
+    var onPro: (() -> Void)?
     let onClose: () -> Void
 
     var body: some View {
@@ -18,12 +21,11 @@ struct SessionStatusOverlay: View {
                     detail: session.progressDescription,
                     onCancel: onClose)
             case .reconnecting(let attempt):
+                let words = session.reconnectionWords(attempt: attempt)
                 ProgressCard(
                     computer: session.computer,
-                    title: String(localized: "Reconnecting…"),
-                    detail: attempt > 1
-                        ? String(localized: "Attempt \(attempt)")
-                        : String(localized: "The connection was interrupted."),
+                    title: words.title,
+                    detail: words.detail,
                     onCancel: onClose)
             case .awaitingCredentials(let prompt):
                 CredentialCard(session: session, prompt: prompt, onCancel: onClose)
@@ -54,13 +56,15 @@ struct SessionStatusOverlay: View {
                 } else {
                     FailureCard(
                         computer: session.computer,
-                        title: session.wasEndedRemotely
+                        title: session.wasEndedRemotely || session.endedWithHighPerformance
                             ? String(localized: "Session Ended")
                             : String(localized: "Couldn't Connect"),
                         message: message,
+                        onPro: session.wouldGoOnWithPro ? onPro : nil,
                         onWake: session.canWake ? { session.wakeAndRetry() } : nil,
                         onRetry: { session.retry() },
                         onClose: onClose)
+                        .onAppear { model.couldNotReach(session.computer) }
                 }
             case .connected:
                 if session.offersLoginWindowPassword {
@@ -141,6 +145,8 @@ private struct FailureCard: View {
     let computer: Computer
     let title: String
     let message: String
+    /// Leads to OpenScreens Pro, for a session that would have gone on with it.
+    var onPro: (() -> Void)?
     /// Sends a Wake-on-LAN packet first, for computers with an address saved.
     var onWake: (() -> Void)?
     let onRetry: () -> Void
@@ -175,6 +181,10 @@ private struct FailureCard: View {
                     .buttonStyle(.borderless)
                     .font(.footnote)
                 }
+            }
+            if let onPro {
+                Button(ProModel.wayThere, systemImage: "bolt.fill", action: onPro)
+                    .buttonStyle(.borderless)
             }
             HStack(spacing: 12) {
                 Button("Close", role: .cancel, action: onClose)

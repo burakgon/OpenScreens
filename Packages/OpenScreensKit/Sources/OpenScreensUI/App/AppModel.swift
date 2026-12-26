@@ -41,6 +41,12 @@ public final class AppModel {
     /// The app's asking for a star, and for the people who use it to follow
     /// who makes it.
     public let support: SupportModel
+    /// OpenScreens Pro, which the app from the App Store sells and no other
+    /// build does.
+    public let pro: ProModel
+    /// What is left of today's High Performance, where there is only so
+    /// much of it in a day: in the app from the App Store, without Pro.
+    public let highPerformance: HighPerformanceMeter
 
     /// Fixed lists shown instead of what is really out there, so previews
     /// and screenshots do not show anyone's actual network.
@@ -76,11 +82,27 @@ public final class AppModel {
     /// have to agree on one instance.
     public static let shared = AppModel()
 
-    public init(
+    public convenience init(
         library: LibraryStore? = nil,
         settings: AppSettings? = nil,
         credentials: CredentialStore? = nil,
         tailscale: TailscaleDirectory? = nil
+    ) {
+        self.init(
+            library: library, settings: settings, credentials: credentials, tailscale: tailscale,
+            // A model that was handed its own stores is a test's or a
+            // preview's, and has everything in it.
+            proStore: credentials == nil ? ProStores.forThisBuild() : nil)
+    }
+
+    /// - Parameter proStore: Where OpenScreens Pro is sold. Nil for an app
+    ///   that sells nothing and has everything.
+    init(
+        library: LibraryStore? = nil,
+        settings: AppSettings? = nil,
+        credentials: CredentialStore? = nil,
+        tailscale: TailscaleDirectory? = nil,
+        proStore: (any ProStore)?
     ) {
         let library = library ?? LibraryStore()
         let settings = settings ?? AppSettings()
@@ -117,10 +139,22 @@ public final class AppModel {
         self.previews = previews
         self.sharedFolders = sharedFolders
         self.lock = AppLock(startsUnlocked: !settings.requiresAuthentication)
+        #if DEBUG
+        ProStores.forgetOtherLaunches(in: settings)
+        #endif
+        let pro = ProModel(settings: settings, store: proStore)
+        #if DEBUG
+        if proStore is StandInProStore {
+            StandInProStore.applyRequestedAllowance(to: settings)
+        }
+        #endif
+        let highPerformance = HighPerformanceMeter(settings: settings, pro: pro)
+        self.pro = pro
+        self.highPerformance = highPerformance
         self.sessions = SessionManager(
             library: library, credentials: credentials, settings: settings,
             sshKeys: sshKeys, knownHosts: knownHosts, trustedServers: trustedServers,
-            previews: previews, sharedFolders: sharedFolders)
+            previews: previews, sharedFolders: sharedFolders, highPerformance: highPerformance)
         self.nearby = NearbyBrowser()
         self.tailscale = tailscale ?? TailscaleDirectory(credentials: credentials) { [settings] in
             settings.tailscaleEnabled ? .automatic(tailnet: settings.tailnet) : .off
@@ -145,6 +179,7 @@ public final class AppModel {
         sessions.sessionCountsAsUse = { [support] duration in
             support.sessionUsed(connectedFor: duration)
         }
+        highPerformance.follow { [weak sessions] in sessions?.sessions ?? [] }
         library.onChange = { [sync] document in
             sync.libraryDidChange(document)
         }
@@ -205,7 +240,11 @@ public final class AppModel {
               let text = try? String(contentsOf: url, encoding: .utf8) else {
             return ChangeLog(markdown: "")
         }
-        return ChangeLog(markdown: text)
+        let log = ChangeLog(markdown: text, sellsPro: ProStores.sellsPro)
+        // What sells Pro is the app from the App Store, and 1.11.0 is the
+        // first that is there.
+        guard ProStores.sellsPro, let first = AppVersion("1.11.0") else { return log }
+        return log.starting(with: first)
     }()
 
     /// A run that was told what to show or where to connect is a test or a
@@ -281,6 +320,10 @@ public final class AppModel {
         // An app that is never quit has its days as well.
         library.writeAutomaticBackupIfNeeded()
         sync.syncNow()
+        // Pro may have been bought on another device since, and it may be
+        // another day, with High Performance to go with it.
+        highPerformance.refresh()
+        Task { [pro] in await pro.refresh() }
     }
 
     /// Stops looking and writes out anything unsaved, for when the app
@@ -312,10 +355,44 @@ public final class AppModel {
     }
     #endif
 
+    /// Whether to look for computers on the local network now.
+    ///
+    /// - Parameter asksFirst: Whether looking has the system ask the person,
+    ///   as an iPhone or iPad does the first time. It is then asked when they
+    ///   go to look, and not when the app is first opened.
+    static func looksNearby(_ settings: AppSettings, asksFirst: Bool = asksForLocalNetwork) -> Bool {
+        settings.showsNearbyComputers && (!asksFirst || settings.hasLookedNearby)
+    }
+
+    private static var asksForLocalNetwork: Bool {
+        #if os(iOS)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// The person has gone to look for computers nearby. The search begins
+    /// with the change to the settings, if it had been waiting for this.
+    func lookNearby() {
+        if !settings.hasLookedNearby { settings.hasLookedNearby = true }
+    }
+
+    /// To be called when a computer could not be reached.
+    ///
+    /// The system may be keeping the app off the local network, which looks
+    /// like a computer that does not answer. Only looking for computers there
+    /// finds out. If this one is there, the person has been asked by now.
+    func couldNotReach(_ computer: Computer) {
+        let tunnel = computer.ssh.host.trimmingCharacters(in: .whitespaces)
+        let host = computer.ssh.isEnabled && !tunnel.isEmpty ? tunnel : computer.host
+        if LocalNetworkAddress.contains(host) { lookNearby() }
+    }
+
     private func applyDiscoverySettings() {
         // Sample data stands in for the network.
         guard sampleDiscovery == nil else { return }
-        if settings.showsNearbyComputers {
+        if Self.looksNearby(settings) {
             nearby.start()
         } else {
             nearby.stop()
@@ -362,7 +439,7 @@ public final class AppModel {
         var mcpPort: Int
 
         init(_ settings: AppSettings) {
-            nearby = settings.showsNearbyComputers
+            nearby = AppModel.looksNearby(settings)
             tailscale = settings.tailscaleEnabled
             tailnet = settings.tailnet
             sync = settings.syncsWithICloud
@@ -458,6 +535,7 @@ public final class SessionManager {
     @ObservationIgnored private let trustedServers: KnownHostsStore
     @ObservationIgnored private let previews: PreviewStore
     @ObservationIgnored private let sharedFolders: SharedFolderStore
+    @ObservationIgnored private let highPerformance: HighPerformanceMeter
     /// Asked whether a session counts as a use of the app, with how long
     /// ago it connected: when it is closed while it is connected, and when
     /// the app is left with it open.
@@ -471,7 +549,8 @@ public final class SessionManager {
         knownHosts: KnownHostsStore,
         trustedServers: KnownHostsStore,
         previews: PreviewStore,
-        sharedFolders: SharedFolderStore
+        sharedFolders: SharedFolderStore,
+        highPerformance: HighPerformanceMeter
     ) {
         self.library = library
         self.credentials = credentials
@@ -481,6 +560,7 @@ public final class SessionManager {
         self.trustedServers = trustedServers
         self.previews = previews
         self.sharedFolders = sharedFolders
+        self.highPerformance = highPerformance
     }
 
     public func session(_ id: RemoteSession.ID?) -> RemoteSession? {
@@ -494,7 +574,8 @@ public final class SessionManager {
     }
 
     /// Opens a session to a saved computer, reusing one that is already open.
-    /// One that has failed tries again.
+    /// One that has failed tries again, unless it ended with the day's High
+    /// Performance: it says first what trying again would show.
     ///
     /// - Parameter configure: Adjusts the settings for this session only, for
     ///   "connect using…" actions. The computer's saved settings are untouched.
@@ -507,7 +588,7 @@ public final class SessionManager {
             if let configure {
                 existing.update(keepsChange: false, configure)
             }
-            if case .failed = existing.phase {
+            if case .failed = existing.phase, !existing.wouldGoOnWithPro {
                 existing.retry()
             }
             return existing
@@ -526,7 +607,8 @@ public final class SessionManager {
             knownHosts: knownHosts,
             trustedServers: trustedServers,
             previews: previews,
-            sharedFolders: sharedFolders)
+            sharedFolders: sharedFolders,
+            highPerformance: highPerformance)
         follow(session)
         sessions.append(session)
         return session
@@ -587,7 +669,8 @@ public final class SessionManager {
             knownHosts: knownHosts,
             trustedServers: trustedServers,
             previews: previews,
-            sharedFolders: sharedFolders)
+            sharedFolders: sharedFolders,
+            highPerformance: highPerformance)
         follow(session)
         sessions.append(session)
         return session

@@ -35,6 +35,14 @@ public final class AppSettings {
         didSet { defaults.set(showsNearbyComputers, forKey: Key.showsNearby) }
     }
 
+    /// Whether the person has gone to look for computers nearby. Looking
+    /// has the system ask them about their local network, and it is asked
+    /// when they go looking rather than at the app's first launch. It asks
+    /// once, so resetting the settings leaves this as it is.
+    public var hasLookedNearby: Bool {
+        didSet { defaults.set(hasLookedNearby, forKey: Key.hasLookedNearby) }
+    }
+
     /// Keep a picture of each computer's screen from its last session to show
     /// on its card. Turn off to never store remote screen contents.
     public var savesSessionPreviews: Bool {
@@ -166,6 +174,57 @@ public final class AppSettings {
         didSet { writeCodable(supportPrompt, Key.supportPrompt) }
     }
 
+    /// The same for the App Store's own question, which is what the iPhone
+    /// and iPad app has asked instead.
+    public var ratingPrompt: RatingPrompt {
+        didSet { writeCodable(ratingPrompt, Key.ratingPrompt) }
+    }
+
+    // MARK: OpenScreens Pro
+
+    /// What was used today of High Performance, where there is only so much
+    /// of it in a day. Not a preference either: resetting the settings
+    /// leaves it, and gives none back.
+    public var highPerformanceAllowance: HighPerformanceAllowance {
+        didSet { writeCodable(highPerformanceAllowance, Key.highPerformanceAllowance) }
+    }
+
+    /// How often the page that sells OpenScreens Pro was seen, and when.
+    /// Resetting the settings leaves it, so that nobody is asked anew.
+    public var proPrompt: ProPrompt {
+        didSet { writeCodable(proPrompt, Key.proPrompt) }
+    }
+
+    /// Whether the App Store said that the person has OpenScreens Pro, when
+    /// it was last asked. This goes for the moment it takes to ask again
+    /// after the app was opened, and resetting the settings leaves it.
+    public var hadProWhenLastAsked: Bool {
+        didSet { defaults.set(hadProWhenLastAsked, forKey: Key.hadPro) }
+    }
+
+    /// When the person asked somebody else to agree to the purchase, as in a
+    /// family, until there is an answer. Resetting the settings leaves it.
+    public var askedForProApproval: Date? {
+        didSet { defaults.set(askedForProApproval, forKey: Key.askedForProApproval) }
+    }
+
+    /// The computers that went on in Standard by themselves when they were
+    /// last asked for High Performance, such as a Mac with an Intel
+    /// processor. A day's limit is no limit for them. This one goes with a
+    /// reset: it is about the person's computers, and is found out again.
+    public var computersWithoutHighPerformance: Set<UUID> {
+        didSet { writeCodable(computersWithoutHighPerformance, Key.computersWithoutHighPerformance) }
+    }
+
+    /// The Macs somebody else was using when the person last chose between
+    /// that one's screen and a session of their own, and chose their own.
+    /// Standard shows the screen of whoever is at the Mac, and on a day with
+    /// nothing but Standard left that is said before it does. Goes with a
+    /// reset, as the one above does.
+    public var computersWithOwnSession: Set<UUID> {
+        didSet { writeCodable(computersWithOwnSession, Key.computersWithOwnSession) }
+    }
+
     // MARK: Storage
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -178,6 +237,7 @@ public final class AppSettings {
         groupsLibraryByTag = defaults.bool(forKey: Key.groupsLibraryByTag)
         librarySort = LibrarySort(rawValue: defaults.string(forKey: Key.librarySort) ?? "") ?? .manual
         showsNearbyComputers = defaults.object(forKey: Key.showsNearby) as? Bool ?? true
+        hasLookedNearby = defaults.bool(forKey: Key.hasLookedNearby)
         savesSessionPreviews = defaults.object(forKey: Key.savesPreviews) as? Bool ?? true
         showsStatisticsOverlay = defaults.bool(forKey: Key.showsStatistics)
         alwaysShowsToolbarInFullScreen = defaults.bool(forKey: Key.alwaysShowsToolbarInFullScreen)
@@ -201,6 +261,13 @@ public final class AppSettings {
         mcpServerPort = storedMCPPort.map(Self.clampedMCPPort) ?? Self.defaultMCPServerPort
         lastSeenVersion = defaults.string(forKey: Key.lastSeenVersion)
         supportPrompt = Self.readCodable(defaults, Key.supportPrompt) ?? SupportPrompt()
+        ratingPrompt = Self.readCodable(defaults, Key.ratingPrompt) ?? RatingPrompt()
+        highPerformanceAllowance = Self.readCodable(defaults, Key.highPerformanceAllowance) ?? HighPerformanceAllowance()
+        proPrompt = Self.readCodable(defaults, Key.proPrompt) ?? ProPrompt()
+        hadProWhenLastAsked = defaults.bool(forKey: Key.hadPro)
+        askedForProApproval = defaults.object(forKey: Key.askedForProApproval) as? Date
+        computersWithoutHighPerformance = Self.readCodable(defaults, Key.computersWithoutHighPerformance) ?? []
+        computersWithOwnSession = Self.readCodable(defaults, Key.computersWithOwnSession) ?? []
     }
 
     /// Restores every preference to its default value.
@@ -234,6 +301,8 @@ public final class AppSettings {
         hidesOfflineTailscaleDevices = fresh.hidesOfflineTailscaleDevices
         mcpServerEnabled = fresh.mcpServerEnabled
         mcpServerPort = fresh.mcpServerPort
+        computersWithoutHighPerformance = fresh.computersWithoutHighPerformance
+        computersWithOwnSession = fresh.computersWithOwnSession
     }
 
     private func writeCodable<Value: Encodable>(_ value: Value, _ key: String) {
@@ -251,6 +320,8 @@ public final class AppSettings {
         static let groupsLibraryByTag = "groupsLibraryByTag"
         static let librarySort = "librarySort"
         static let showsNearby = "showsNearbyComputers"
+        /// Left out of `all`: see ``AppSettings/hasLookedNearby``.
+        static let hasLookedNearby = "hasLookedNearby"
         static let savesPreviews = "savesSessionPreviews"
         static let showsStatistics = "showsStatisticsOverlay"
         static let alwaysShowsToolbarInFullScreen = "alwaysShowsToolbarInFullScreen"
@@ -274,12 +345,25 @@ public final class AppSettings {
         static let lastSeenVersion = "lastSeenVersion"
         /// Left out of `all`: see ``AppSettings/supportPrompt``.
         static let supportPrompt = "supportPrompt"
+        /// Left out of `all`: see ``AppSettings/ratingPrompt``.
+        static let ratingPrompt = "ratingPrompt"
+        /// Left out of `all`: see ``AppSettings/highPerformanceAllowance``.
+        static let highPerformanceAllowance = "highPerformanceAllowance"
+        /// Left out of `all`: see ``AppSettings/proPrompt``.
+        static let proPrompt = "proPrompt"
+        /// Left out of `all`: see ``AppSettings/hadProWhenLastAsked``.
+        static let hadPro = "hadProWhenLastAsked"
+        /// Left out of `all`: see ``AppSettings/askedForProApproval``.
+        static let askedForProApproval = "askedForProApproval"
+        static let computersWithoutHighPerformance = "computersWithoutHighPerformance"
+        static let computersWithOwnSession = "computersWithOwnSession"
 
         static let all = [
             defaultConnection, libraryLayout, libraryCardSize, groupsLibraryByTag, librarySort, showsNearby, savesPreviews,
             showsStatistics, alwaysShowsToolbarInFullScreen, opensSessionsInTabs, keepsAwake, confirmsDisconnect, haptics, toolbarItems,
             customShortcuts, requiresAuthentication, syncsWithICloud, tailscaleEnabled,
             tailnet, hidesOfflineTailscale, mcpServerEnabled, mcpServerPort, menuBarItem, controlsEdge, keepsControlsVisible,
+            computersWithoutHighPerformance, computersWithOwnSession,
         ]
     }
 }

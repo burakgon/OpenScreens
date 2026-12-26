@@ -11,6 +11,7 @@ import SwiftUI
 ///
 ///     OPENSCREENS_CONNECT=vnc://user:password@host   open this address, or "demo" for the
 ///                                                     computer that is in the app
+///     OPENSCREENS_SAVE=1                              keep the computer in the library
 ///     OPENSCREENS_QUALITY=highPerformance|standard|fullQuality
 ///     OPENSCREENS_RESOLUTION=matchWindow|remote
 ///     OPENSCREENS_MORE_SPACE=1                        a desktop at least 1024 points wide
@@ -56,10 +57,17 @@ import SwiftUI
 ///     OPENSCREENS_MENUS=/path/file                    write the Mac's menus there, a level to a tab
 ///
 /// A few more are read where they are used: `OPENSCREENS_SAMPLE_DATA`,
-/// `OPENSCREENS_SETTINGS`, `OPENSCREENS_EDIT`, `OPENSCREENS_WHATS_NEW` and
+/// `OPENSCREENS_SETTINGS`, `OPENSCREENS_EDIT`, `OPENSCREENS_WHATS_NEW`,
 /// `OPENSCREENS_SUPPORT=ask|thanks|count`, which makes the question about a
 /// star due, shows its thanks, or counts the launch's sessions towards it
-/// as it would anyone's.
+/// as it would anyone's, and
+/// `OPENSCREENS_PRO=free|pro|declining|waiting|failing|offline|lost`, which
+/// puts a stand-in store for OpenScreens Pro in the app, with
+/// `OPENSCREENS_PRO_LEFT=240` the seconds of High Performance it leaves
+/// today to somebody who has not seen what Pro is,
+/// `OPENSCREENS_PRO_PRETENDS=1` for a session that counts as High
+/// Performance on any computer, and `OPENSCREENS_PRO=appstore` StoreKit's
+/// own, for a test that gives it its prices.
 ///
 /// None of this exists in release builds.
 enum DebugAutomation {
@@ -146,6 +154,9 @@ enum DebugAutomation {
         }
 
         let session = address == "demo" ? model.sessions.openDemo() : model.sessions.open(target)
+        if environment["OPENSCREENS_SAVE"] == "1" {
+            session.saveToLibrary()
+        }
         session.update { settings in
             if let quality = environment["OPENSCREENS_QUALITY"].flatMap(QualityMode.init(rawValue:)) {
                 settings.quality = quality

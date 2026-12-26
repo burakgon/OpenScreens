@@ -11,22 +11,6 @@
         }
       }
     },
-    "%@   %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@   %2$@"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@   %2$@"
-          }
-        }
-      }
-    },
     "%@ %@" : {
       "comment" : "Two sentences, one after the other.",
       "localizations" : {
@@ -406,6 +390,26 @@
         }
       }
     },
+    "%lld min a day" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天%lld分钟"
+          }
+        }
+      }
+    },
+    "%lld min of High Performance left today" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天还剩%lld分钟High Performance"
+          }
+        }
+      }
+    },
     "%lld more" : {
       "comment" : "How many transfers there are besides the ones listed above.",
       "localizations" : {
@@ -423,6 +427,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "其中%lld个已在此文件夹中。"
+          }
+        }
+      }
+    },
+    "%lld of today's %lld free minutes left" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$lld of today's %2$lld free minutes left"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的%2$lld分钟免费时长还剩%1$lld分钟"
           }
         }
       }
@@ -603,6 +623,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法与这台电脑建立受保护的连接。%@"
+          }
+        }
+      }
+    },
+    "A session of your own on a Mac somebody else is using ends instead, because Standard would show their screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果是在他人正在使用的Mac上打开的你自己的会话，则会结束，因为Standard会显示对方的屏幕。"
           }
         }
       }
@@ -897,6 +927,16 @@
         }
       }
     },
+    "Apple silicon Macs connect in High Performance mode, with sound and a desktop sized to fit. It is free for %lld minutes a day." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搭载Apple芯片的Mac会以High Performance模式连接，支持声音，桌面大小也会随屏幕调整。每天可免费使用%lld分钟。"
+          }
+        }
+      }
+    },
     "Apply" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1037,6 +1077,16 @@
         }
       }
     },
+    "Buy Once for %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次买断，%@"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1103,6 +1153,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "对资料库的更改未能保存"
+          }
+        }
+      }
+    },
+    "Changing to %@…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在切换到%@…"
           }
         }
       }
@@ -1577,6 +1637,16 @@
         }
       }
     },
+    "Continue in Standard" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以Standard继续"
+          }
+        }
+      }
+    },
     "Contributors" : {
       "localizations" : {
         "zh-Hans" : {
@@ -1923,12 +1993,12 @@
         }
       }
     },
-    "Curtain Mode hides the remote Mac's own display behind a lock screen while you work." : {
+    "Curtain Mode hides the remote Mac's own display behind a lock screen while you work. It needs Remote Management turned on in that Mac's Sharing settings: Screen Sharing alone does not offer it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你操作时，帐幕模式会用锁定屏幕遮住远程Mac自身的显示器。"
+            "value" : "在你操作时，帐幕模式会用锁定屏幕遮住远程Mac自身的显示器。它需要在那台Mac的“共享”设置中打开“远程管理”：仅打开“屏幕共享”无法使用。"
           }
         }
       }
@@ -2658,6 +2728,16 @@
         }
       }
     },
+    "Files, SSH, Tailscale" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "文件、SSH、Tailscale"
+          }
+        }
+      }
+    },
     "Fill" : {
       "localizations" : {
         "zh-Hans" : {
@@ -2704,6 +2784,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将窗口调整为远程屏幕的大小"
+          }
+        }
+      }
+    },
+    "Fits your screen" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适合你的屏幕"
           }
         }
       }
@@ -2835,6 +2925,16 @@
         }
       }
     },
+    "Free" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费"
+          }
+        }
+      }
+    },
     "Free and open source. A star is how other people find it." : {
       "localizations" : {
         "zh-Hans" : {
@@ -2845,12 +2945,22 @@
         }
       }
     },
-    "Free and open-source remote desktop for Mac, iPhone and iPad." : {
+    "Free, and in Pro" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "适用于Mac、iPhone和iPad的免费开源远程桌面。"
+            "value" : "免费版和Pro都有"
+          }
+        }
+      }
+    },
+    "Free: High Performance for %lld minutes a day, on Macs with Apple silicon, and everything else without a limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免费：搭载Apple芯片的Mac每天可使用High Performance %lld分钟，其他功能均无限制。"
           }
         }
       }
@@ -3094,6 +3204,26 @@
         }
       }
     },
+    "HDR" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR"
+          }
+        }
+      }
+    },
+    "HDR is off until you turn it on, in the Mac's settings under Picture." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HDR默认关闭，可在该Mac设置的“画面”中打开。"
+          }
+        }
+      }
+    },
     "Half Open" : {
       "comment" : "A folding phone, opened part of the way.",
       "localizations" : {
@@ -3121,16 +3251,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "硬件"
-          }
-        }
-      }
-    },
-    "HDR" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "HDR"
           }
         }
       }
@@ -3185,12 +3305,72 @@
         }
       }
     },
+    "High Performance is free for %lld min a day" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance每天可免费使用%lld分钟"
+          }
+        }
+      }
+    },
     "High Performance is not available through an SSH tunnel." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "通过SSH隧道无法使用High Performance。"
+          }
+        }
+      }
+    },
+    "High Performance is used up for today" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完"
+          }
+        }
+      }
+    },
+    "High Performance is used up.\nKeep it on without a limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance时长已用完。\n想用多久，就用多久。"
+          }
+        }
+      }
+    },
+    "High Performance without a daily limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用High Performance，不受每日时长限制。"
+          }
+        }
+      }
+    },
+    "High Performance,\nfor as long as you like" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance，\n想用多久，就用多久"
+          }
+        }
+      }
+    },
+    "High Performance, on Macs with Apple silicon: %lld minutes a day, and no limit with Pro" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance，适用于搭载Apple芯片的Mac：每天%lld分钟，使用Pro则无限制"
           }
         }
       }
@@ -3999,6 +4179,26 @@
         }
       }
     },
+    "Macs with Apple silicon" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搭载Apple芯片的Mac"
+          }
+        }
+      }
+    },
+    "Macs with Apple silicon and macOS 14 or later, and not through an SSH tunnel. For other computers Pro adds nothing: they have everything without it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搭载Apple芯片并运行macOS 14或更高版本的Mac，且不能通过SSH隧道使用。对于其他电脑，Pro不会增加任何功能：没有Pro也能使用全部功能。"
+          }
+        }
+      }
+    },
     "Macs with Screen Sharing turned on, and other computers running a VNC server, appear here when they are on the same network." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4449,12 +4649,32 @@
         }
       }
     },
+    "No Limit with Pro…" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用Pro解除限制…"
+          }
+        }
+      }
+    },
     "No ads, no account and nothing to pay. If it is useful to you, a star on GitHub is how other people find it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有广告，无需账户，也不用付费。如果它对你有用，在GitHub上点一颗星标，能让更多人发现它。"
+          }
+        }
+      }
+    },
+    "No ads, no tracking, and open source. Pro is what pays for the work on it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有广告，没有跟踪，并且开源。Pro的收入用于支持它的开发。"
           }
         }
       }
@@ -4509,6 +4729,16 @@
         }
       }
     },
+    "No limit" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无限制"
+          }
+        }
+      }
+    },
     "No notes came with this version." : {
       "localizations" : {
         "zh-Hans" : {
@@ -4535,6 +4765,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "未在%@上选择会话。"
+          }
+        }
+      }
+    },
+    "No subscription. For all your iPhones and iPads." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不是订阅。适用于你的所有iPhone和iPad。"
           }
         }
       }
@@ -4805,6 +5045,16 @@
         }
       }
     },
+    "Only High Performance on your screen counts, and in the Picture in Picture window." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有屏幕上和画中画窗口中的High Performance才会计时。"
+          }
+        }
+      }
+    },
     "Only in %@" : {
       "localizations" : {
         "zh-Hans" : {
@@ -4869,6 +5119,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开“设置”"
+          }
+        }
+      }
+    },
+    "Open source. A star is how other people find it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开源。星标能让更多人发现它。"
+          }
+        }
+      }
+    },
+    "Open-source remote desktop for Mac, iPhone and iPad." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于Mac、iPhone和iPad的开源远程桌面。"
           }
         }
       }
@@ -4953,6 +5223,26 @@
         }
       }
     },
+    "OpenScreens Pro" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens Pro"
+          }
+        }
+      }
+    },
+    "OpenScreens Pro, once: this app's own live video of your Mac's screen without a daily limit, on every iPhone and iPad you use with the same Apple Account. Later versions of the app are included." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次购买OpenScreens Pro：在你使用同一Apple账户的每台iPhone和iPad上，本App自有的Mac屏幕实时视频不再有每日时长限制。App的后续版本也包含在内。"
+          }
+        }
+      }
+    },
     "OpenScreens closes and opens again." : {
       "localizations" : {
         "zh-Hans" : {
@@ -5013,6 +5303,26 @@
         }
       }
     },
+    "OpenScreens for Mac is free and open source" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens Mac版免费且开源"
+          }
+        }
+      }
+    },
+    "OpenScreens for Mac is free and open source. A star on GitHub is how other people find it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens Mac版免费且开源。在GitHub上点一颗星标，能让更多人发现它。"
+          }
+        }
+      }
+    },
     "OpenScreens has not connected to %@ before. To be sure it is the right server, compare this fingerprint with the one the server reports for its %@ key." : {
       "localizations" : {
         "en" : {
@@ -5029,42 +5339,12 @@
         }
       }
     },
-    "OpenScreens is free and open source" : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenScreens免费且开源"
-          }
-        }
-      }
-    },
-    "OpenScreens is free and open source. A star on GitHub is how other people find it." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenScreens免费且开源。在GitHub上点一颗星标，能让更多人发现它。"
-          }
-        }
-      }
-    },
     "OpenScreens is not allowed to use your local network, so it cannot reach computers on it." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenScreens未获准使用你的本地网络，因此无法访问其中的电脑。"
-          }
-        }
-      }
-    },
-    "OpenScreens is released under the GNU General Public License, version 3 or later. It is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor." : {
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "OpenScreens依据GNU通用公共许可证第3版或更高版本发布。它是一个独立项目，与Apple Inc.或任何其他远程桌面厂商均无关联。"
           }
         }
       }
@@ -5245,6 +5525,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenScreens的一部分。这里的一切都不会离开此设备。"
+          }
+        }
+      }
+    },
+    "Part of how a Mac's picture is decoded. MIT License, © Sean Barrett." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "解码Mac画面的部分代码。MIT许可证，© Sean Barrett。"
           }
         }
       }
@@ -5555,6 +5845,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐私政策"
+          }
+        }
+      }
+    },
+    "Pro" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro"
+          }
+        }
+      }
+    },
+    "Pro: High Performance without a limit." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pro：不限时长使用High Performance。"
           }
         }
       }
@@ -6165,6 +6475,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复默认"
+          }
+        }
+      }
+    },
+    "Restore Purchases" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "恢复购买"
           }
         }
       }
@@ -6889,6 +7209,16 @@
         }
       }
     },
+    "Shows what OpenScreens Pro is" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示OpenScreens Pro的介绍"
+          }
+        }
+      }
+    },
     "Sign In" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7095,6 +7425,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Standard"
+          }
+        }
+      }
+    },
+    "Standard, unlimited" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard，不限时长"
           }
         }
       }
@@ -7495,6 +7835,16 @@
         }
       }
     },
+    "Terms of Use" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用条款"
+          }
+        }
+      }
+    },
     "Thank you" : {
       "localizations" : {
         "zh-Hans" : {
@@ -7555,12 +7905,52 @@
         }
       }
     },
-    "The last automatic backup could not be written. %@" : {
+    "That was High Performance.\nKeep it on without a limit." : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法写入最近一次自动备份。%@"
+            "value" : "刚才就是High Performance。\n想用多久，就用多久。"
+          }
+        }
+      }
+    },
+    "The App Store cannot be reached right now." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前无法连接App Store。"
+          }
+        }
+      }
+    },
+    "The App Store did not say what OpenScreens Pro costs here. Try again in a moment." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Store没有提供OpenScreens Pro在你所在地区的价格。请稍后再试。"
+          }
+        }
+      }
+    },
+    "The App Store has no purchase of OpenScreens Pro for this Apple Account." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Store中没有此Apple账户购买OpenScreens Pro的记录。"
+          }
+        }
+      }
+    },
+    "The Mac's sound and a desktop that fits this screen are back tomorrow, or now with Pro." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac的声音和适合此屏幕的桌面明天就会恢复，使用Pro则可立即恢复。"
           }
         }
       }
@@ -8085,6 +8475,16 @@
         }
       }
     },
+    "The last automatic backup could not be written. %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法写入最近一次自动备份。%@"
+          }
+        }
+      }
+    },
     "The last check did not go through" : {
       "localizations" : {
         "zh-Hans" : {
@@ -8397,6 +8797,16 @@
         }
       }
     },
+    "The session connects again by itself and goes on in Standard, without a limit. The Mac's desktop then keeps its own size instead of fitting this screen. There is no sound and no HDR, and the picture, the clipboard and files you send are not encrypted, unless you reach the Mac through Tailscale. The next day you have %lld minutes again." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话会自动重新连接，并以Standard继续，没有时长限制。此时Mac的桌面保持自己的大小，而不是适合此屏幕。没有声音，也没有HDR，而且除非你通过Tailscale连接Mac，画面、剪贴板和你发送的文件不会加密。第二天又有%lld分钟。"
+          }
+        }
+      }
+    },
     "The session ended because it was idle for too long." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8453,6 +8863,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "会话已在这台电脑上被注销。"
+          }
+        }
+      }
+    },
+    "The source of OpenScreens is released under the GNU General Public License, version 3 or later. OpenScreens is an independent project and is not affiliated with Apple Inc. or any other remote-desktop vendor." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens的源代码依据GNU通用公共许可证第3版或更高版本发布。OpenScreens是一个独立项目，与Apple Inc.或任何其他远程桌面厂商均无关联。"
           }
         }
       }
@@ -8563,6 +8983,56 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "然后在OpenScreens中将这台电脑添加到资料库。"
+          }
+        }
+      }
+    },
+    "Then this session ends, because Standard would show the screen of whoever is using this Mac." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用完后，此会话会结束，因为Standard会显示正在使用这台Mac的人的屏幕。"
+          }
+        }
+      }
+    },
+    "Then this session goes on in Standard: no sound, and the Mac's own desktop size." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用完后，此会话会以Standard继续：没有声音，桌面为Mac自己的大小。"
+          }
+        }
+      }
+    },
+    "Then this session goes on in Standard: no sound, the Mac's own desktop size, and picture, clipboard and files not encrypted." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用完后，此会话会以Standard继续：没有声音，桌面为Mac自己的大小，画面、剪贴板和文件不加密。"
+          }
+        }
+      }
+    },
+    "There is High Performance again. Choose it to go back to it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance又可以使用了。选择它即可切换回去。"
+          }
+        }
+      }
+    },
+    "There is High Performance again. Choosing it asks whoever is at the Mac once more to share their screen." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "High Performance又可以使用了。选择它时，会再次请求正在使用这台Mac的人共享屏幕。"
           }
         }
       }
@@ -8757,6 +9227,46 @@
         }
       }
     },
+    "You have High Performance again: try again, and log in as yourself." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "现在又可以使用High Performance了：请重试，并以你自己的身份登录。"
+          }
+        }
+      }
+    },
+    "This session goes on in Standard: no sound, and the Mac's own desktop size. There is more tomorrow." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话以Standard继续：没有声音，桌面为Mac自己的大小。明天可以再次使用。"
+          }
+        }
+      }
+    },
+    "This session goes on in Standard: no sound, the Mac's own desktop size, and picture, clipboard and files not encrypted. There is more tomorrow." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此会话以Standard继续：没有声音，桌面为Mac自己的大小，画面、剪贴板和文件不加密。明天可以再次使用。"
+          }
+        }
+      }
+    },
+    "This takes a moment." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请稍候片刻。"
+          }
+        }
+      }
+    },
     "This update fixes something important." : {
       "localizations" : {
         "zh-Hans" : {
@@ -8793,6 +9303,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "若要在这里录下你的声音，请在“连接设置”中打开“使用此设备的麦克风”。"
+          }
+        }
+      }
+    },
+    "Today's %lld minutes are used up" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的%lld分钟已用完"
+          }
+        }
+      }
+    },
+    "Today's High Performance is used up" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完"
+          }
+        }
+      }
+    },
+    "Today's High Performance is used up, and only High Performance has a session of your own on a Mac somebody else is using. If you connect today, you will see their screen. There is more tomorrow, and no limit with OpenScreens Pro." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完。在他人正在使用的Mac上，只有High Performance能为你提供自己的会话。如果你今天连接，看到的将是对方的屏幕。明天可以再次使用；有了OpenScreens Pro则不受限制。"
+          }
+        }
+      }
+    },
+    "Today's High Performance is used up. There is more tomorrow, and no limit with OpenScreens Pro." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天的High Performance时长已用完。明天可以再次使用；有了OpenScreens Pro则不受限制。"
           }
         }
       }
@@ -9275,6 +9825,16 @@
         }
       }
     },
+    "Up to 60 fps" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最高60 fps"
+          }
+        }
+      }
+    },
     "Up to date" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9551,6 +10111,16 @@
         }
       }
     },
+    "Waiting for approval. Pro comes on by itself once the purchase is approved." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待批准。购买获批后，Pro会自动启用。"
+          }
+        }
+      }
+    },
     "Waiting for sign in" : {
       "localizations" : {
         "zh-Hans" : {
@@ -9641,12 +10211,42 @@
         }
       }
     },
+    "What do I buy?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我买到的是什么？"
+          }
+        }
+      }
+    },
+    "What happens after %lld minutes?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld分钟之后会怎样？"
+          }
+        }
+      }
+    },
     "What to try" : {
       "localizations" : {
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "可以试试"
+          }
+        }
+      }
+    },
+    "What you buy is a licence to use it, under the [Apple Media Services Terms](https://www.apple.com/legal/internet-services/itunes/). The purchase is recorded with RevenueCat, which keeps count of sales for the developer. The privacy policy says what is in the record." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你购买的是它的使用许可，适用[Apple媒体服务条款](https://www.apple.com/legal/internet-services/itunes/)。购买会记录在RevenueCat，它为开发者统计销售情况。隐私政策说明了记录中包含哪些内容。"
           }
         }
       }
@@ -9701,6 +10301,16 @@
         }
       }
     },
+    "Which computers does it work with?" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "它适用于哪些电脑？"
+          }
+        }
+      }
+    },
     "While you are connected, the computer has these folders as drives. Windows shows them under This PC. The list stays on this device." : {
       "localizations" : {
         "zh-Hans" : {
@@ -9747,6 +10357,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windows账户名称或电子邮件"
+          }
+        }
+      }
+    },
+    "Windows and Linux" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windows和Linux"
           }
         }
       }
@@ -9807,6 +10427,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将⌘用作Control后，⌘C和⌘V等常用快捷键会在远程电脑上作为Ctrl+C和Ctrl+V使用。"
+          }
+        }
+      }
+    },
+    "Without OpenScreens Pro it runs for %lld minutes a day." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有OpenScreens Pro时，每天可使用%lld分钟。"
           }
         }
       }
@@ -9911,6 +10541,26 @@
         }
       }
     },
+    "You have OpenScreens Pro. Thank you!" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已拥有OpenScreens Pro。谢谢！"
+          }
+        }
+      }
+    },
+    "You have it. Thank you!" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已拥有。谢谢！"
+          }
+        }
+      }
+    },
     "You logged out of %@, or your session there ended." : {
       "localizations" : {
         "zh-Hans" : {
@@ -9987,6 +10637,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你自己的电脑"
+          }
+        }
+      }
+    },
+    "You can open your session on that Mac again tomorrow, or now with Pro. Standard would show you the screen of whoever is using it." : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你可以在明天重新打开那台Mac上的会话，使用Pro则现在就可以。Standard会显示正在使用那台Mac的人的屏幕。"
           }
         }
       }

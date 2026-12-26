@@ -5,7 +5,7 @@
 #   scripts/check-ios-app.sh [--development] <path to OpenScreens.app>
 #
 # - System APIs that Apple wants a reason for have to be in the app's privacy
-#   manifest, Apps/Shared/PrivacyInfo.xcprivacy, if the app calls them. Which
+#   manifest, Apps/iOS/PrivacyInfo.xcprivacy, if the app calls them. Which
 #   ones those are is on
 #   https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api
 # - None of the switches that scripts drive a debug build with, the

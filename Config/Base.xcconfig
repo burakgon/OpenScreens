@@ -22,4 +22,15 @@ ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
 GENERATE_INFOPLIST_FILE = NO
 
+// What the iPhone and iPad app asks the system for, which is iCloud and
+// nothing else. An Apple Account that is not in the Developer Program cannot
+// sign for that: Signing.example.xcconfig says how to do without.
+OPENSCREENS_IOS_ENTITLEMENTS = Apps/iOS/OpenScreens.entitlements
+
+// RevenueCat's public key for the app from the App Store, which sells
+// OpenScreens Pro. It is set in Signing.xcconfig for a release. A build
+// without one, which is any build from the source, sells nothing and has
+// everything.
+REVENUECAT_API_KEY =
+
 #include? "Signing.xcconfig"

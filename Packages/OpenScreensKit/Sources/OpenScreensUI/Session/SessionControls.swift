@@ -23,8 +23,8 @@ struct QualityMenuItems: View {
     @ViewBuilder
     private var qualityPicker: some View {
         Picker("Mode", selection: Binding(
-            get: { session.settings.quality },
-            set: { quality in session.update { $0.quality = quality } })
+            get: { session.chosenQuality },
+            set: { session.choose($0) })
         ) {
             ForEach(QualityMode.allCases) { mode in
                 if mode != .highPerformance || session.computer.kind.isApple {
@@ -46,9 +46,7 @@ struct QualityMenuItems: View {
 struct DisplayMenuItems: View {
     let session: RemoteSession
 
-    private var isHighPerformance: Bool {
-        session.settings.quality == .highPerformance
-    }
+    private var isHighPerformance: Bool { session.chosenQuality == .highPerformance }
 
     /// The Mac's displays One Display can show. Standard connections choose
     /// one; High Performance shows the first, or a display made for it.
@@ -255,7 +253,7 @@ struct RemoteActionMenuItems: View {
             ) {
                 Label("Play Remote Sound", systemImage: "speaker.wave.2")
             }
-            .disabled(session.settings.quality != .highPerformance)
+            .disabled(session.chosenQuality != .highPerformance)
         }
 
         if session.usesDevicesForSound {

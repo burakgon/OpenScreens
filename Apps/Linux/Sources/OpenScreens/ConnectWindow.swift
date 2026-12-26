@@ -43,7 +43,7 @@ final class ConnectWindow: @unchecked Sendable {
             }
             gtk_box_append(cgtk_box(object(column)), row)
         }
-        row("OpenScreens is free and open source.", [
+        row("OpenScreens for Linux is free and open source.", [
             ("★ Star on GitHub", "https://github.com/burakgon/OpenScreens"),
         ])
         row("Made by Burak Goncu. Follow:", [

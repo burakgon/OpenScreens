@@ -8,13 +8,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "OpenScreens uses Face ID to keep your saved computers private."
+            "value" : "OpenScreens uses Face ID to unlock the app, so that only you can open your saved computers."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenScreens使用面容ID保护你已保存电脑的隐私。"
+            "value" : "OpenScreens使用面容ID解锁App，这样只有你能打开已保存的电脑。"
           }
         }
       }
@@ -44,13 +44,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "OpenScreens lets programs on a computer you are connected to hear this microphone while they record, as in a call. It does so only for the computers you turn this on for."
+            "value" : "OpenScreens uses the microphone so that programs on a computer you turn it on for can hear you, for example in a call, and so that you can record yourself in the demo computer's Recorder."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "OpenScreens可以让你所连接电脑上的程序在录音时使用此麦克风，例如进行通话。只有你为其开启此功能的电脑才能使用。"
+            "value" : "OpenScreens使用麦克风，让你为其开启此功能的电脑上的程序能听到你的声音，例如通话时，也让你能在演示电脑的“录音机”中录音。"
           }
         }
       }

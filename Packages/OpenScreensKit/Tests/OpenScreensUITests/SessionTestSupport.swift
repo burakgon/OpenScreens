@@ -10,9 +10,11 @@ import Testing
 /// disk nor the keychain, a server to connect to and a way to wait.
 enum SessionTesting {
 
+    /// - Parameter proStore: Where OpenScreens Pro is sold, for an app that
+    ///   sells it. Nil is an app that has everything.
     static func model(
         library: LibraryStore? = nil, storage: any SecretStorage = InMemorySecretStorage(),
-        tailscale: TailscaleDirectory? = nil
+        tailscale: TailscaleDirectory? = nil, proStore: (any ProStore)? = nil
     ) throws -> AppModel {
         // Named by a path in the temporary directory: a plain name would
         // become a file in ~/Library/Preferences for every run.
@@ -23,7 +25,8 @@ enum SessionTesting {
             library: library ?? LibraryStore(fileURL: nil, backupsDirectory: nil),
             settings: AppSettings(defaults: defaults),
             credentials: CredentialStore(storage: storage),
-            tailscale: tailscale)
+            tailscale: tailscale,
+            proStore: proStore)
     }
 
     /// A server on this Mac, showing the test card.
