@@ -3,6 +3,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 import RFBProtocol
+import Synchronization
 
 #if os(iOS)
 import AVFAudio
@@ -738,6 +739,11 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
         audioSessionFailureCount = 0
 
         guard hasActivatedAudioSession else { return }
+        hasActivatedAudioSession = false
+        if let release = Self.hostRelease.withLock({ $0 }) {
+            release()
+            return
+        }
         #if os(iOS)
         do {
             try AVAudioSession.sharedInstance().setActive(
@@ -747,6 +753,18 @@ public final class AppleRemoteAudioPlayer: @unchecked Sendable {
             log.warning("Could not deactivate the audio output session: \(error.localizedDescription)")
         }
         #endif
-        hasActivatedAudioSession = false
+    }
+
+    /// How the host lets go of the audio session, if it does that itself.
+    private static let hostRelease = Mutex<(@Sendable () -> Void)?>(nil)
+
+    /// Has the host let go of the audio session in place of the player, which
+    /// knows of no one else in the app who needs it.
+    ///
+    /// - Parameter release: Called on the player's queue each time a player
+    ///   that had the session active is done with it. Nil leaves it to the
+    ///   player again.
+    public static func setAudioSessionRelease(_ release: (@Sendable () -> Void)?) {
+        hostRelease.withLock { $0 = release }
     }
 }
