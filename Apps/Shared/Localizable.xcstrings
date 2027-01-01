@@ -3904,6 +3904,16 @@
         }
       }
     },
+    "Keep Sessions in Landscape" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "会话保持横屏"
+          }
+        }
+      }
+    },
     "Keep This Device Awake While Connected" : {
       "localizations" : {
         "zh-Hans" : {
