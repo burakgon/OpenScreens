@@ -3,20 +3,23 @@ import Foundation
 /// Which pictures of an HEVC stream the decoder has, read off the stream.
 ///
 /// A Mac sends its screen as one chain of pictures, each made from the one
-/// or two before it. It does not send a lost packet again, and it does not
-/// answer a request for a key frame: it heals a picture by refreshing it bit
-/// by bit. A packet lost is a picture lost, and every picture after it is
-/// made from one the decoder never had.
+/// or two before it. It does not send a lost packet again. Asked for a key
+/// frame, macOS 27.3 was seen to send one; a Mac measured in December 2026
+/// did not, and healed a picture by refreshing it bit by bit. A packet lost
+/// is a picture lost, and every picture after it is made from one the decoder
+/// never had.
 ///
 /// A software decoder takes that in its stride. A hardware decoder, which is
 /// what every Mac, iPhone and iPad decodes with, fails the next picture and
-/// makes nothing more until a key frame, which never comes: one packet lost
-/// on Wi-Fi was a screen that never moved again.
+/// makes nothing more until a key frame: where none comes, one packet lost on
+/// Wi-Fi was a screen that never moved again.
 ///
 /// So the tracker reads each picture's slice header, works out the pictures
 /// it is made from, and says whether the decoder has them. When some never
 /// came, ``HEVCStandInPictureWriter`` makes pictures to stand in for them,
-/// the picture before again, and the decoder goes on as if they had come.
+/// the picture before again, and the decoder goes on as if they had come. What
+/// was lost stays missing until a key frame: see
+/// ``VideoStreamManager/PictureHealth``.
 struct HEVCReferenceTracker {
     enum Verdict: Equatable {
         /// The decoder has every picture this one is made from, or it is made
@@ -207,7 +210,11 @@ struct HEVCReferenceTracker {
     /// picture `picture` is made from, or when there are too many.
     func standIns(before picture: Picture) -> [StandIn]? {
         guard isSynchronized, picture.verdict == .missingReference,
-              let lastGivenOrder, picture.order > lastGivenOrder + 1,
+              let lastGivenOrder else { return nil }
+        if followsLostKeyFrame(picture, after: lastGivenOrder) {
+            return standInsForLostKeyFrame(before: picture, after: lastGivenOrder)
+        }
+        guard picture.order > lastGivenOrder + 1,
               picture.order - lastGivenOrder - 1 <= Self.maximumStandIns else { return nil }
         let capacity = sequenceParameters.values.map(\.maximumDecodedPictures).min() ?? 6
         var available = availablePictures
@@ -222,6 +229,36 @@ struct HEVCReferenceTracker {
         }
         guard picture.references.allSatisfy({ available.contains($0) }) else { return nil }
         return plan
+    }
+
+    /// Whether the count of pictures started again before `picture`: a key
+    /// frame was sent, and never came. The count is then behind, or, late in
+    /// a count that is about to come round, at the start of the next.
+    private func followsLostKeyFrame(_ picture: Picture, after lastGivenOrder: Int) -> Bool {
+        if picture.order <= lastGivenOrder + 1 { return true }
+        guard let parameters = pictureParameters[picture.pictureParameterSetID],
+              let sequence = sequenceParameters[parameters.sequenceID],
+              sequence.log2MaximumOrderLSB >= 10 else { return false }
+        return picture.order - lastGivenOrder - 1 > Self.maximumStandIns
+            && Self.lowBits(of: picture.order, modulo: 1 << sequence.log2MaximumOrderLSB)
+                <= Self.maximumStandIns
+    }
+
+    /// The last picture given to the decoder, again, under the number of each
+    /// picture `picture` is made from. Without them nothing that follows a
+    /// lost key frame could be decoded until the next one. Nothing since went
+    /// to the decoder, so it has that picture still.
+    private func standInsForLostKeyFrame(
+        before picture: Picture, after lastGivenOrder: Int
+    ) -> [StandIn]? {
+        var plan: [StandIn] = []
+        for order in picture.references.sorted() {
+            guard order < picture.order, order != lastGivenOrder else { return nil }
+            plan.append(StandIn(
+                order: order,
+                keeping: plan.isEmpty ? [lastGivenOrder] : plan.map(\.order).reversed()))
+        }
+        return plan.isEmpty ? nil : plan
     }
 
     /// `picture` went to the decoder.
