@@ -11,6 +11,12 @@
             "value" : "OpenScreens uses Face ID to unlock the app, so that only you can open your saved computers."
           }
         },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens розблоковує програму через Face ID, щоб збережені комп’ютери могли відкрити лише ви."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -27,6 +33,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "OpenScreens looks for computers on your network that you can connect to, and connects to the ones you choose."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens шукає у вашій мережі комп’ютери, до яких можна підключитися, і підключається до тих, які ви виберете."
           }
         },
         "zh-Hans" : {
@@ -47,6 +59,12 @@
             "value" : "OpenScreens uses the microphone so that programs on a computer you turn it on for can hear you, for example in a call, and so that you can record yourself in the demo computer's Recorder."
           }
         },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Мікрофон потрібен, щоб вас чули програми на комп’ютері, для якого ви його ввімкнете, наприклад під час дзвінка, і щоб ви могли записати себе в «Диктофоні» демокомп’ютера."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -63,6 +81,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "OpenScreens adds a screenshot of a remote computer to your photos when you choose Save Image."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens додає знімок екрана віддаленого комп’ютера до ваших фото, коли ви вибираєте збереження зображення."
           }
         },
         "zh-Hans" : {

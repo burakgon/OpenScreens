@@ -11,10 +11,20 @@ private let catalogs = [
     "Vendor/rootshell-vnc/Sources/rootshellVNC/Resources/Localizable.xcstrings",
 ]
 
-/// The Simplified Chinese the apps ship with, read from the catalogs in the
-/// repository, which are what ships.
+/// The languages the apps ship with besides English, read from the catalogs
+/// in the repository, which are what ships.
 @Suite struct TranslationTests {
-    static let language = "zh-Hans"
+    static let languages = ["zh-Hans", "uk"]
+
+    /// Languages a new string may be without for a while: it shows in English
+    /// until somebody translates it. The tests warn of it and do not fail, so
+    /// that nobody has to know the language to change what the apps say. What
+    /// is translated is held to the same as any other language.
+    static let languagesThatMayLag: Set = ["uk"]
+
+    /// The forms a word takes beside a number, for the languages that have
+    /// more than one. A form that is left out reads as the wrong one.
+    static let pluralForms: [String: Set<String>] = ["uk": ["one", "few", "many", "other"]]
 
     static let root: URL = {
         var url = URL(fileURLWithPath: #filePath)
@@ -22,13 +32,17 @@ private let catalogs = [
         return url
     }()
 
-    @Test(arguments: catalogs)
-    func everyStringIsTranslated(_ path: String) throws {
+    @Test(arguments: catalogs, languages)
+    func everyStringIsTranslated(_ path: String, into language: String) throws {
         let catalog = try Catalog(path)
-        #expect(!catalog.strings.isEmpty)
+        #expect(catalog.strings.values.contains { $0.localizations?[language] != nil })
         for (key, entry) in catalog.strings where entry.shouldTranslate != false {
-            let units = entry.localizations?[Self.language]?.units ?? []
-            #expect(!units.isEmpty, "“\(key)” has no translation")
+            let units = entry.localizations?[language]?.units ?? []
+            if units.isEmpty {
+                Issue.record(
+                    "“\(key)” has no translation",
+                    severity: Self.languagesThatMayLag.contains(language) ? .warning : .error)
+            }
             for unit in units {
                 #expect(unit.state == "translated", "“\(key)” is \(unit.state)")
                 #expect(
@@ -40,11 +54,11 @@ private let catalogs = [
 
     /// A translation that drops an argument, or takes one of another type,
     /// shows the wrong thing in that place or nothing at all.
-    @Test(arguments: catalogs)
-    func aTranslationTakesWhatItsSourceTakes(_ path: String) throws {
+    @Test(arguments: catalogs, languages)
+    func aTranslationTakesWhatItsSourceTakes(_ path: String, in language: String) throws {
         let catalog = try Catalog(path)
         for (key, entry) in catalog.strings {
-            guard let translation = entry.localizations?[Self.language] else { continue }
+            guard let translation = entry.localizations?[language] else { continue }
             let source = entry.localizations?[catalog.sourceLanguage]?.stringUnit?.value ?? key
             for unit in translation.units {
                 for value in unit.values {
@@ -58,6 +72,16 @@ private let catalogs = [
                     }
                 }
             }
+        }
+    }
+
+    /// A text that varies with a number has a form for every number.
+    @Test(arguments: catalogs, languages)
+    func aNumberFindsItsForm(_ path: String, in language: String) throws {
+        guard let forms = Self.pluralForms[language] else { return }
+        for (key, entry) in try Catalog(path).strings {
+            guard let plural = entry.localizations?[language]?.variations?["plural"] else { continue }
+            #expect(Set(plural.keys) == forms, "“\(key)”")
         }
     }
 

@@ -11,6 +11,12 @@
             "value" : "Released under the GNU General Public License, version 3 or later."
           }
         },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Випущено за ліцензією GNU General Public License версії 3 або новішої."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -29,6 +35,12 @@
             "value" : "OpenScreens looks for computers on your network that you can connect to, and connects to the ones you choose."
           }
         },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens шукає у вашій мережі комп’ютери, до яких можна підключитися, і підключається до тих, які ви виберете."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -45,6 +57,12 @@
           "stringUnit" : {
             "state" : "new",
             "value" : "OpenScreens lets programs on a computer you are connected to hear this microphone while they record, as in a call. It does so only for the computers you turn this on for."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OpenScreens дає змогу програмам на підключеному комп’ютері чути цей мікрофон, поки вони записують звук, наприклад під час дзвінка. Це стосується лише комп’ютерів, для яких ви це ввімкнете."
           }
         },
         "zh-Hans" : {
