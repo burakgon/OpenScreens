@@ -15,7 +15,7 @@ No account, no ads, and nothing of this project's between you and your computer.
 [![Stars](https://img.shields.io/github/stars/burakgon/OpenScreens?style=flat&label=stars&color=dfb317)](https://github.com/burakgon/OpenScreens/stargazers)
 ![Runs on](https://img.shields.io/badge/runs%20on-macOS%2015%2B%20%C2%B7%20iOS%2026%20%C2%B7%20iPadOS%2026-black)
 ![Controls](https://img.shields.io/badge/controls-Mac%20%C2%B7%20Windows%20%C2%B7%20Linux%20%C2%B7%20Raspberry%20Pi-2ea043)
-![Languages](https://img.shields.io/badge/in-English%20%C2%B7%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-8250df)
+![Languages](https://img.shields.io/badge/in-English%20%C2%B7%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87%20%C2%B7%20%D0%A3%D0%BA%D1%80%D0%B0%D1%97%D0%BD%D1%81%D1%8C%D0%BA%D0%B0-8250df)
 ![Swift](https://img.shields.io/badge/Swift-6-orange)
 [![License](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 
@@ -510,8 +510,9 @@ to the same Macs. What OpenScreens adds:
 
 **In your language**
 
-- English and Simplified Chinese (简体中文), as the system is set. VNC, SSH,
-  Tailscale and the names of the three modes stay as they are.
+- English, Simplified Chinese (简体中文) and Ukrainian (українська), as the
+  system is set. VNC, SSH, Tailscale and the names of the three modes stay as
+  they are.
   [Another language](CONTRIBUTING.md#translations) is welcome.
 
 **Keeping up to date**

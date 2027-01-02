@@ -311,6 +311,7 @@
 			knownRegions = (
 				Base,
 				en,
+				uk,
 				"zh-Hans",
 			);
 			mainGroup = 63CCCA18B9F6B68095023D77;
