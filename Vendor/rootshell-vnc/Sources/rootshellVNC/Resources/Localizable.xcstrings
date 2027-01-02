@@ -9,6 +9,12 @@
             "value" : "%1$@ of %2$@"
           }
         },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ з %2$@"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19,6 +25,36 @@
     },
     "%lld items" : {
       "localizations" : {
+        "uk" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld об’єкти"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld об’єктів"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld об’єкт"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld об’єкта"
+                }
+              }
+            }
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2343,6 +2379,12 @@
     },
     "Cancel Transfer" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скасувати передавання"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2353,6 +2395,12 @@
     },
     "Cancelled" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скасовано"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2517,6 +2565,12 @@
     },
     "Clear" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистити"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5453,6 +5507,12 @@
     },
     "Copied to %@" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопійовано в %@"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5463,6 +5523,12 @@
     },
     "Copied to the Mac" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопійовано на Mac"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5627,6 +5693,12 @@
     },
     "Couldn't read %@. The other items were copied." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося прочитати %@. Решту об’єктів скопійовано."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -5637,6 +5709,12 @@
     },
     "Couldn't save %@ on this device. Everything else downloaded." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося зберегти %@ на цьому пристрої. Решту завантажено."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7650,6 +7728,12 @@
     },
     "Downloaded · %@" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завантажено · %@"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7660,6 +7744,12 @@
     },
     "Drag Here to Download" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Перетягніть сюди, щоб завантажити"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7670,6 +7760,12 @@
     },
     "Drag files on the Mac to the top of the screen to download them." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Щоб завантажити файли з Mac, перетягніть їх до верхнього краю екрана."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7680,6 +7776,12 @@
     },
     "Drop files on the screen to copy them to the Mac." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Щоб скопіювати файли на Mac, перетягніть їх на екран."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7690,6 +7792,12 @@
     },
     "Drop files on the screen to copy them to the Mac. Drag files on the Mac to the top of the screen to download them." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Щоб скопіювати файли на Mac, перетягніть їх на екран. Щоб завантажити файли з Mac, перетягніть їх до верхнього краю екрана."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7700,6 +7808,12 @@
     },
     "Drop on a folder or the desktop" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відпустіть над папкою або робочим столом"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8634,6 +8748,12 @@
     },
     "File" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Файл"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8644,6 +8764,12 @@
     },
     "File Transfers" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Передавання файлів"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -8808,6 +8934,12 @@
     },
     "Finishing…" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Завершення…"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -9898,6 +10030,12 @@
     },
     "Hide File Transfers" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сховати передавання файлів"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -10834,6 +10972,12 @@
     },
     "Item %lld" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Об’єкт %lld"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -11127,7 +11271,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Помилка зв’язки ключів %d"
+            "value" : "Помилка в’язки %d"
           }
         },
         "vi" : {
@@ -11153,6 +11297,12 @@
     "Left Button" : {
       "comment" : "Label shown while a touch hold presses the remote mouse button",
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ліва кнопка"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -12399,6 +12549,12 @@
     "Middle Button" : {
       "comment" : "Label shown while a touch hold presses the remote mouse button",
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Середня кнопка"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -16109,6 +16265,12 @@
     },
     "Preparing…" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Підготовка…"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -17813,6 +17975,12 @@
     },
     "Release to Download" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Відпустіть, щоб завантажити"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -18594,6 +18762,12 @@
     },
     "Remove" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вилучити"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19073,6 +19247,12 @@
     "Right Button" : {
       "comment" : "Label shown while a touch hold presses the remote mouse button",
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Права кнопка"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -19391,6 +19571,12 @@
     },
     "Save to Files" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Зберегти у Файли"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22488,6 +22674,12 @@
             "value" : "The Mac couldn't save %1$@ (error %2$lld)."
           }
         },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac не вдалося зберегти %1$@ (помилка %2$lld)."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22498,6 +22690,12 @@
     },
     "The Mac couldn't send the item (error %d)." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac не вдалося надіслати об’єкт (помилка %d)."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22508,6 +22706,12 @@
     },
     "The Mac didn't accept the files there. Drop them on a folder or the desktop." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac не прийняв файли в цьому місці. Перетягніть їх на папку або робочий стіл."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22518,6 +22722,12 @@
     },
     "The Mac didn't confirm the upload." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac не підтвердив вивантаження."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22528,6 +22738,12 @@
     },
     "The Mac didn't send any files." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac не надіслав жодного файлу."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22538,6 +22754,12 @@
     },
     "The Mac sent an item out of order." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac надіслав об’єкт не за порядком."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22548,6 +22770,12 @@
     },
     "The Mac sent only part of %@." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac надіслав лише частину %@."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22558,6 +22786,12 @@
     },
     "The Mac stopped receiving %@." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac припинив приймати %@."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22568,6 +22802,12 @@
     },
     "The Mac's disk is full." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Диск Mac заповнено."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22578,6 +22818,12 @@
     },
     "The connection closed." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "З’єднання закрито."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22588,6 +22834,12 @@
     },
     "The connection dropped while copying, and the copy started again once it was back. A file begun before the drop may be there twice, once incomplete." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Під час копіювання з’єднання обірвалося, а після відновлення копіювання почалося знову. Файл, розпочатий до обриву, може бути там двічі, один раз — неповний."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -22598,6 +22850,12 @@
     },
     "The dropped items couldn't be read." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося прочитати перетягнуті об’єкти."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23224,6 +23482,12 @@
     },
     "The remote video stream could not start after %lld attempts. Try again. Standard mode would show the screen of whoever is using the Mac, and not your own session." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не вдалося запустити віддалений відеопотік після %lld спроб. Спробуйте ще раз. У стандартному режимі ви побачили б екран того, хто працює за Mac, а не власний сеанс."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23363,7 +23627,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Збережений елемент зв’язки ключів не містив даних для входу."
+            "value" : "Збережений елемент в’язки не містив облікових даних."
           }
         },
         "vi" : {
@@ -23388,6 +23652,12 @@
     },
     "This computer doesn't support file transfer." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Цей комп’ютер не підтримує передавання файлів."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -23835,7 +24105,7 @@
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Трекпад"
+            "value" : "Трекпед"
           }
         },
         "vi" : {
@@ -26017,6 +26287,12 @@
     },
     "Waiting for the Mac…" : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очікування Mac…"
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
@@ -26335,6 +26611,12 @@
     },
     "You don't have permission to save there on the Mac." : {
       "localizations" : {
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У вас немає дозволу на збереження в цьому місці на Mac."
+          }
+        },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
