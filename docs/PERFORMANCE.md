@@ -115,8 +115,9 @@ part that should be nought, where 1.3.0 was 1 off: cyan as 13, 255, 254.
 ## A network that loses packets
 
 High Performance comes over UDP, and Wi-Fi loses a packet now and then. A
-Mac never sends a lost packet again, and does not answer a request for a
-key frame: the only key frame of a session is its first. Read off the
+Mac never sends a lost packet again, and the Mac measured here did not
+answer a request for a key frame: the only key frame of a session was its
+first. macOS 27.3 does answer, see below. Read off the
 packets themselves, with the app asking for every lost packet again and
 for key frames: not one packet came again, and not one key frame.
 
@@ -152,6 +153,24 @@ A lost picture is still lost: the screen shows the one before it for that
 long. A picture of this wallpaper is about seventy packets, so one packet
 in a hundred spoils half of them. A picture of a page of text that changes
 in one place is a few packets, and loses far fewer.
+
+**What was lost stayed missing.** Measured in January 2027 on a Mac mini
+with macOS 27.3 connected to itself: this Mac does answer a request for a key
+frame, and leaves out one that comes half a second after the last it
+answered. 1.11.0 asked for none as long as stand-ins kept the decoder going.
+Since then one is asked for at each loss, and again every second or two until
+one has come whole. A key frame of that busy desktop was 100 to 250 packets,
+so it is often lost itself; what follows a lost one is stood in for as well.
+One run each, with packets thrown away by the app:
+
+| Packets lost | The picture was whole again after |
+|---|---|
+| 0.5 to 1 %, ten in a row | 0.03 to 1.1 s |
+| 0.2 %, one by one | 0.03 to 2.3 s |
+| 1 %, one by one | 3.3 and 9.5 s |
+| 45 % for 5 s, ten in a row | 5.2 s, 0.2 s after the loss ended |
+
+A Mac that never answers is asked five times, then once for each loss.
 
 **Pictures came in clumps.** 1.5.2 waited up to 300 ms for a lost packet
 to come again, held every packet behind it, and then let all of them
