@@ -4432,6 +4432,56 @@ public final class VNCSession {
         }
     }
 
+    /// Asks for a key frame when one display's picture is damaged, and again
+    /// until it is whole, for as long as its stream lasts.
+    private func repairPictures(of manager: VideoStreamManager) {
+        guard let transport = transportSession else { return }
+        let streamGeneration = manager.decodeProgress.streamGeneration
+        let repair = PictureRepair()
+        let log = logger
+        let ask: @Sendable (PictureRepairSchedule.Action, UInt32?) async -> Void = {
+            [weak transport] action, ssrc in
+            guard let transport else { return }
+            if action == .askForLessThenAsk {
+                await transport.applyVideoRecoveryBackoff()
+            }
+            log.info("The picture is damaged; asking for a key frame")
+            await transport.requestVideoKeyframe(ssrc: ssrc)
+        }
+        // The first request does not wait for the next look.
+        manager.onPictureDamaged = { [weak manager] in
+            guard let health = manager?.pictureHealth else { return }
+            let action = repair.next(health)
+            guard action == .ask || action == .askForLessThenAsk else { return }
+            Task { await ask(action, health.ssrc) }
+        }
+        Task { [weak self, weak manager, weak transport] in
+            var wasDamaged = false
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard let self, let manager, manager.isStreamActive,
+                      manager.decodeProgress.streamGeneration == streamGeneration else { return }
+                // An app that has been put away may not be let decode, and no
+                // key frame would come out.
+                guard !suspendsDisplayPresentation else { continue }
+                let health = manager.pictureHealth
+                if wasDamaged, health.damagedSinceNanos == nil {
+                    await transport?.noteVideoRecoveryComplete()
+                }
+                wasDamaged = health.damagedSinceNanos != nil
+                switch repair.next(health) {
+                case .none:
+                    break
+                case .askForNewStream:
+                    _ = requestMediaStreamRestart(
+                        reason: "the picture stayed damaged and no key frame came")
+                case let action:
+                    await ask(action, health.ssrc)
+                }
+            }
+        }
+    }
+
     /// Asks for the video again on the connection there is, and connects
     /// again when nothing comes of that.
     private func replaceStream(
@@ -4593,22 +4643,6 @@ public final class VNCSession {
         logger.error("Video bootstrap failed (\(reason)); reconnecting")
         closeTransport()
         scheduleReconnect(immediate: true)
-    }
-
-    /// Room for the server's long-term-reference repair to arrive after a loss.
-    nonisolated private static let lossKeyframeGrace: Duration = .milliseconds(400)
-    /// Decoder output this soon after the loss may be a frame already in flight.
-    nonisolated private static let inFlightDecodeNanos: UInt64 = 50_000_000
-
-    /// Whether a loss still needs a keyframe after the repair grace period.
-    nonisolated private static func needsLossKeyframe(
-        manager: VideoStreamManager?,
-        lossNanos: UInt64
-    ) async -> Bool {
-        try? await Task.sleep(for: lossKeyframeGrace)
-        guard let manager else { return false }
-        return manager.decodeProgress.lastDecoderOutputNanos
-            <= lossNanos &+ inFlightDecodeNanos
     }
 
     /// Leave High Performance for this session and reconnect in Standard,
@@ -5707,6 +5741,8 @@ public final class VNCSession {
                     streamGeneration: secondaryManager.decodeProgress.streamGeneration,
                     coversTheStart: true)
             }
+            repairPictures(of: manager)
+            if let secondaryManager { repairPictures(of: secondaryManager) }
         }
 
         // Transport-confirmed RTP loss sends native AFB type-6 feedback before
@@ -5722,25 +5758,8 @@ public final class VNCSession {
             let log = logger
             let recoveryQueue = mediaQueue
             let latestLossSSRC = LatestLossSSRC()
-            manager.onLossDetected = {
-                [weak transport, weak recoveryManager, latestLossSSRC] ssrc in
+            manager.onLossDetected = { [latestLossSSRC] ssrc in
                 latestLossSSRC.record(ssrc)
-                guard let transport else { return }
-                let lossNanos = DispatchTime.now().uptimeNanoseconds
-                Task { [transport] in
-                    // By the time the demuxer sees a sequence gap, transport
-                    // retransmission has already failed. Frame-loss feedback
-                    // lets the server repair from a long-term reference; a
-                    // keyframe (a full IDR) follows only if nothing decodes.
-                    guard await Self.needsLossKeyframe(
-                        manager: recoveryManager,
-                        lossNanos: lossNanos) else { return }
-                    await transport.requestVideoKeyframe(ssrc: ssrc)
-                    if !(await transport.hasObservedVideoLossFeedback(ssrc: ssrc)) {
-                        log.warning("Compressed stream gated without a matching "
-                            + "observed RTP loss report")
-                    }
-                }
             }
             Task { [weak transport, weak recoveryManager, recoveryCoordinator, latestLossSSRC] in
                 var escalator = GatedRecoveryEscalator()
@@ -5887,16 +5906,6 @@ public final class VNCSession {
                     for packet in packets {
                         manager.feedRTPData(packet)
                     }
-                }
-            }
-            secondaryManager?.onLossDetected = { [weak transport, weak secondaryManager] ssrc in
-                guard let transport else { return }
-                let lossNanos = DispatchTime.now().uptimeNanoseconds
-                Task {
-                    guard await Self.needsLossKeyframe(
-                        manager: secondaryManager,
-                        lossNanos: lossNanos) else { return }
-                    await transport.requestVideoKeyframe(ssrc: ssrc)
                 }
             }
             let generationTransitionKick: @Sendable () -> Void = {

@@ -748,7 +748,8 @@ public actor TransportSession {
     private var appleMediaLTRFrameCompletionTracker =
         AppleMediaLTRFrameCompletionTracker()
     private var appleMediaLTRAcknowledgementsSinceDiagnostic = 0
-    private var appleLastKeyframeRequestNanos: UInt64 = 0
+    /// When a key frame was last asked for, by the source asked.
+    private var appleLastKeyframeRequestNanos: [UInt32: UInt64] = [:]
     /// Most recent native frame-loss report for each source. This lets the
     /// decoder confirm that its gated source corresponds to observed RTP loss.
     private var appleMediaLastFrameLossFeedback: [UInt32: AppleMediaFrameLossFeedback] = [:]
@@ -6717,7 +6718,7 @@ public actor TransportSession {
         } else {
             appleMediaRateController = nil
         }
-        appleLastKeyframeRequestNanos = 0
+        appleLastKeyframeRequestNanos.removeAll()
         appleMediaLocalSSRC = 0
 
         if transition.isReconfiguration {
@@ -6970,7 +6971,7 @@ public actor TransportSession {
         appleMediaAudioChannel = nil
         appleMediaVideoLocalSSRCs.removeAll()
         appleMediaLocalSSRC = 0
-        appleLastKeyframeRequestNanos = 0
+        appleLastKeyframeRequestNanos.removeAll()
         for task in udpReadTasks {
             task.cancel()
         }
@@ -7335,6 +7336,47 @@ public actor TransportSession {
     private var testVideoPacketDropBurst = 1
     private nonisolated(unsafe) static var testVideoPacketDropConsumed = false
 
+    /// Test-only lasting loss (`ROOTSHELL_VNC_TEST_LOSS=1:20,40:6,0:10`):
+    /// that many percent of the video packets for that many seconds, one part
+    /// after the other, from five seconds after the first video packet. A
+    /// third number (`1:20:10`) loses that many in a row each time, as Wi-Fi
+    /// does. Upstream of all reception bookkeeping.
+    private lazy var testLossParts: [(percent: Double, seconds: Double, inARow: Int)] =
+        (runtimeEnvironment["ROOTSHELL_VNC_TEST_LOSS"] ?? "").split(separator: ",").compactMap {
+            let parts = $0.split(separator: ":").compactMap { Double($0) }
+            guard parts.count >= 2 else { return nil }
+            return (parts[0], parts[1], parts.count > 2 ? max(1, Int(parts[2])) : 1)
+        }
+    private nonisolated(unsafe) static var testLossStartNanos: UInt64?
+    private var testLossPart = -1
+    private var testLossLeftInARow = 0
+
+    private func losesPacketForTesting(nowNanos: UInt64) -> Bool {
+        guard !testLossParts.isEmpty else { return false }
+        let start = Self.testLossStartNanos ?? nowNanos &+ 5_000_000_000
+        Self.testLossStartNanos = start
+        guard nowNanos >= start else { return false }
+        var into = Double(nowNanos - start) / 1_000_000_000
+        for (index, part) in testLossParts.enumerated() {
+            if into < part.seconds {
+                if testLossPart != index {
+                    testLossPart = index
+                    log.warning("TEST loss: \(part.percent)% for \(part.seconds) s, "
+                        + "\(part.inARow) in a row")
+                }
+                if testLossLeftInARow == 0,
+                   Double.random(in: 0..<100) < part.percent / Double(part.inARow) {
+                    testLossLeftInARow = part.inARow
+                }
+                guard testLossLeftInARow > 0 else { return false }
+                testLossLeftInARow -= 1
+                return true
+            }
+            into -= part.seconds
+        }
+        return false
+    }
+
     /// Accept one decrypted RTP packet. Video packets pass through the bounded
     /// per-SSRC jitter buffer; non-video media can be delivered immediately.
     private func acceptAppleMediaRTPPacket(
@@ -7361,6 +7403,7 @@ public actor TransportSession {
             emitAppleMediaRTPPacket(packet)
             return
         }
+        if losesPacketForTesting(nowNanos: arrivalNanos) { return }
         if testVideoPacketDropCountdown != Int.min {
             if testVideoPacketDropCountdown > 0 {
                 testVideoPacketDropCountdown -= 1
@@ -7757,9 +7800,16 @@ public actor TransportSession {
     /// recovery IDR on the base (lowest) remote SSRC even when RTP was lost on
     /// a sibling band. The affected SSRC is therefore diagnostic only; sending
     /// FIR to it leaves the shared decoder chain poisoned indefinitely.
+    /// Sent as one picture, each display is a stream of its own, and the
+    /// source that lost something is the one to ask.
     /// A light 150 ms floor guards against concurrent recovery triggers.
     public func requestVideoKeyframe(ssrc requestedSSRC: UInt32? = nil) async {
-        guard let (ssrc, channel) = appleMediaCompoundBaseVideoSource() else { return }
+        guard var (ssrc, channel) = appleMediaCompoundBaseVideoSource() else { return }
+        if activeAppleMediaTilesPerFrame == 1,
+           let requestedSSRC,
+           let ownChannel = appleMediaVideoSSRCChannels[requestedSSRC] {
+            (ssrc, channel) = (requestedSSRC, ownChannel)
+        }
         if let requestedSSRC, requestedSSRC != ssrc {
             log.debug(
                 "Routing compound HEVC recovery from affected ssrc=0x"
@@ -7767,8 +7817,8 @@ public actor TransportSession {
                     + "\(String(ssrc, radix: 16))")
         }
         let now = DispatchTime.now().uptimeNanoseconds
-        guard now &- appleLastKeyframeRequestNanos > 150_000_000 else { return }
-        appleLastKeyframeRequestNanos = now
+        guard now &- appleLastKeyframeRequestNanos[ssrc, default: 0] > 150_000_000 else { return }
+        appleLastKeyframeRequestNanos[ssrc] = now
         await sendAppleMediaKeyframeRequest(mediaSSRC: ssrc, on: channel)
     }
 
@@ -7777,8 +7827,8 @@ public actor TransportSession {
     private func requestAppleMediaKeyframeRateLimited() {
         guard let (ssrc, channel) = appleMediaCompoundBaseVideoSource() else { return }
         let now = DispatchTime.now().uptimeNanoseconds
-        guard now &- appleLastKeyframeRequestNanos > 1_000_000_000 else { return }
-        appleLastKeyframeRequestNanos = now
+        guard now &- appleLastKeyframeRequestNanos[ssrc, default: 0] > 1_000_000_000 else { return }
+        appleLastKeyframeRequestNanos[ssrc] = now
         Task { [weak self] in
             await self?.sendAppleMediaKeyframeRequest(mediaSSRC: ssrc, on: channel)
         }

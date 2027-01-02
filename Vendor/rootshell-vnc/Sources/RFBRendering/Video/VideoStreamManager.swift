@@ -166,7 +166,7 @@ public final class VideoStreamManager: @unchecked Sendable {
     private var pendingSPS: Data?
     private var pendingPPS: Data?
     private var decoderFailureLatch = VideoDecoderFailureLatch()
-    /// Apple's screen stream never sends another IDR, so a session rebuilt
+    /// A key frame may take a while, or never come, so a session rebuilt
     /// right after reference loss fails every dependent picture until the
     /// gradual intra refresh completes (~1 s). Without pacing, that turned one
     /// lost packet into 30+ session rebuilds per second. The cooldown keeps
@@ -211,6 +211,10 @@ public final class VideoStreamManager: @unchecked Sendable {
     /// Fired (off-lock) when a fresh loss is detected while no recovery is in
     /// flight. VNCSession wires this to the transport's keyframe request.
     public var onLossDetected: (@Sendable (UInt32?) -> Void)?
+
+    /// Fired (off-lock) when the picture becomes damaged, once until it is
+    /// whole again. See ``pictureHealth``.
+    public var onPictureDamaged: (@Sendable () -> Void)?
 
     /// Fired once when VideoToolbox asynchronously rejects a submitted frame.
     /// A missing reference leaves Apple's hardware decoder waiting for an IDR;
@@ -296,6 +300,79 @@ public final class VideoStreamManager: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return irapGateEnabled && !awaitingIRAP.isEmpty
+    }
+
+    /// Whether what is shown is made from everything that was sent.
+    ///
+    /// A lost packet is a lost picture, and every picture after it is made
+    /// from it. Standing in for it keeps the decoder going, and keeps what was
+    /// lost missing from the screen: only a key frame, made from no other
+    /// picture, makes it whole again.
+    public struct PictureHealth: Sendable, Equatable {
+        /// When the damage began. Nil while the picture is whole.
+        public var damagedSinceNanos: UInt64?
+        /// When something was last lost.
+        public var lastLossNanos: UInt64 = 0
+        /// The source something was last lost from, where known.
+        public var ssrc: UInt32?
+        /// How often a key frame made a damaged picture whole.
+        public var repairs = 0
+        public init() {}
+    }
+
+    public var pictureHealth: PictureHealth {
+        lock.lock()
+        defer { lock.unlock() }
+        return health
+    }
+
+    private var health = PictureHealth()
+    /// Goes up with every loss, so that a key frame does not make good what
+    /// was lost after it.
+    private var lossCount: UInt64 = 0
+    /// Key frames given to the decoder that have not come out of it yet, by
+    /// presentation time, with the losses there had been before each.
+    private var keyFramesInFlight: [CMTimeValue: UInt64] = [:]
+    /// Whether a key frame came since the stream began. Until then it is the
+    /// start of the stream that is watched over, by the session.
+    private var hasKeyFrame = false
+
+    /// Notes a loss, under `lock`. Answers whether it is the one that damaged
+    /// the picture.
+    private func noteDamageLocked(ssrc: UInt32?) -> Bool {
+        guard lossRecoveryEnabled, hasKeyFrame else { return false }
+        lossCount &+= 1
+        let now = DispatchTime.now().uptimeNanoseconds
+        health.lastLossNanos = now
+        if let ssrc { health.ssrc = ssrc }
+        guard health.damagedSinceNanos == nil else { return false }
+        health.damagedSinceNanos = now
+        return true
+    }
+
+    /// Forgets the damage, under `lock`: a new stream starts whole.
+    private func resetHealthLocked() {
+        let repairs = health.repairs
+        health = PictureHealth()
+        health.repairs = repairs
+        keyFramesInFlight.removeAll()
+        hasKeyFrame = false
+    }
+
+    /// Whether `firstSlice` starts a key frame that came from its start. What
+    /// is left of one whose start was lost begins with a later slice.
+    static func startsKeyFrame(_ firstSlice: Data) -> Bool {
+        guard firstSlice.count >= 3 else { return false }
+        let base = firstSlice.startIndex
+        let type = (firstSlice[base] >> 1) & 0x3f
+        return (16...21).contains(type) && firstSlice[base + 2] & 0x80 != 0
+    }
+
+    private func noteKeyFrameSubmitted(presentationTime: CMTime) {
+        lock.lock()
+        hasKeyFrame = true
+        keyFramesInFlight[presentationTime.value] = lossCount
+        lock.unlock()
     }
 
     public init() {
@@ -440,6 +517,7 @@ public final class VideoStreamManager: @unchecked Sendable {
         lastVideoPacketArrivalNanos.removeAll()
         mediaInterruptionPendingSSRCs.removeAll()
         lastLossNanos = 0
+        resetHealthLocked()
         earlyVCLBuffer.removeAll()
         lossStats = LossStats()
         gatedIRAPLogCount = 0
@@ -495,6 +573,9 @@ public final class VideoStreamManager: @unchecked Sendable {
             }
             if gap.shouldRequestRecovery {
                 onLossDetected?(packet.ssrc)
+            }
+            if gap.damaged {
+                onPictureDamaged?()
             }
 
             let demuxed = demuxerRef.feedPacket(packet)
@@ -590,6 +671,9 @@ public final class VideoStreamManager: @unchecked Sendable {
                     let recoveryIDRArmed = armRecoveryIDRIfNeeded(
                         nalType: nalType,
                         presentationTime: pts)
+                    if Self.startsKeyFrame(firstNAL) {
+                        noteKeyFrameSubmitted(presentationTime: pts)
+                    }
                     do {
                         try decoderRef.decode(
                             nalUnits: nalUnits,
@@ -623,8 +707,9 @@ public final class VideoStreamManager: @unchecked Sendable {
         } catch {
             // A packet we couldn't parse/decode is as gone as one that never
             // arrived — latch the gate so the broken chain isn't rendered.
-            let freshLoss = gateAllBands()
-            if freshLoss { onLossDetected?(nil) }
+            let loss = gateAllBands()
+            if loss.fresh { onLossDetected?(nil) }
+            if loss.damaged { onPictureDamaged?() }
             logDroppedPacket(error: error, byteCount: data.count)
             return VideoStreamFeedResult(
                 byteCount: data.count, isActive: true,
@@ -638,7 +723,7 @@ public final class VideoStreamManager: @unchecked Sendable {
     private func noteVideoPacketAndDetectGap(
         ssrc: UInt32,
         sequence: UInt16
-    ) -> (detected: Bool, shouldRequestRecovery: Bool) {
+    ) -> (detected: Bool, shouldRequestRecovery: Bool, damaged: Bool) {
         lock.lock()
         defer { lock.unlock() }
         let now = DispatchTime.now().uptimeNanoseconds
@@ -650,28 +735,27 @@ public final class VideoStreamManager: @unchecked Sendable {
         seenVideoSSRCs.insert(ssrc)
         let last = lastVideoSeq[ssrc]
         lastVideoSeq[ssrc] = sequence
-        guard let last, sequence != last &+ 1 else { return (false, false) }
+        guard let last, sequence != last &+ 1 else { return (false, false, false) }
         // A duplicate/late packet (seq <= last) is not a new hole in the chain;
         // only a forward jump means data was lost.
         let forward = sequence &- last
         guard forward != 0,
               forward < 0x8000 || followedLongSilence || followedKnownInterruption else {
-            return (false, false)
+            return (false, false, false)
         }
         lossStats.gapsDetected += 1
-        guard lossRecoveryEnabled else { return (true, false) }
-        return (true, markLossLocked(affectedSSRC: ssrc))
+        guard lossRecoveryEnabled else { return (true, false, false) }
+        return (true, markLossLocked(affectedSSRC: ssrc), noteDamageLocked(ssrc: ssrc))
     }
 
     /// Mark a loss (used directly for losses whose SSRC is unknown: parse
-    /// errors, DON skips). Returns true when this loss STARTED a recovery.
-    @discardableResult
-    private func gateAllBands() -> Bool {
+    /// errors, DON skips). Fresh when this loss STARTED a recovery.
+    private func gateAllBands() -> (fresh: Bool, damaged: Bool) {
         lock.lock()
         defer { lock.unlock() }
         lossStats.gapsDetected += 1
-        guard lossRecoveryEnabled else { return false }
-        return markLossLocked(affectedSSRC: nil)
+        guard lossRecoveryEnabled else { return (false, false) }
+        return (markLossLocked(affectedSSRC: nil), noteDamageLocked(ssrc: nil))
     }
 
     /// Record a loss under `lock`; returns true when no recovery was in flight.
@@ -862,9 +946,10 @@ public final class VideoStreamManager: @unchecked Sendable {
     /// gives the decoder stand-ins for the pictures before it that never
     /// came. Answers whether the picture goes to the decoder.
     ///
-    /// A Mac does not send a lost packet again and does not answer a request
-    /// for a key frame. Without the stand-ins, a hardware decoder fails the
-    /// first picture made from a lost one, and makes nothing more.
+    /// A Mac does not send a lost packet again. Without the stand-ins, a
+    /// hardware decoder fails the first picture made from a lost one, and
+    /// makes nothing more until a key frame. They bridge the time until the
+    /// one that is asked for comes, and not every Mac sends one.
     private func prepareToDecode(firstSlice: Data, ssrc: UInt32) -> Bool {
         // The decoder's own lock is never taken under this one: shutting a
         // decoder down holds it while VideoToolbox finishes, and what it
@@ -990,6 +1075,7 @@ public final class VideoStreamManager: @unchecked Sendable {
         lastVideoPacketArrivalNanos.removeAll()
         mediaInterruptionPendingSSRCs.removeAll()
         lastLossNanos = 0
+        resetHealthLocked()
         earlyVCLBuffer.removeAll()
         lossStats = LossStats()
         donReorderBuffer.reset()
@@ -1073,7 +1159,18 @@ public final class VideoStreamManager: @unchecked Sendable {
             awaitingIRAP.removeAll(keepingCapacity: true)
             lastLossNanos = 0
         }
+        var damagedForNanos: UInt64?
+        if let lossesBefore = keyFramesInFlight.removeValue(forKey: presentationTime.value),
+           lossesBefore == lossCount,
+           let since = health.damagedSinceNanos {
+            health.damagedSinceNanos = nil
+            health.repairs += 1
+            damagedForNanos = lastDecoderOutputNanos &- since
+        }
         lock.unlock()
+        if let damagedForNanos {
+            log.info("A key frame made the picture whole after \(damagedForNanos / 1_000_000) ms")
+        }
         return (true, completedRecovery)
     }
 
@@ -1131,7 +1228,17 @@ public final class VideoStreamManager: @unchecked Sendable {
             nonFatalDecodeFailureCount &+= 1
             let count = nonFatalDecodeFailureCount
             pendingRecoveryIDRPresentationTimes.remove(presentationTime.value)
+            keyFramesInFlight.removeValue(forKey: presentationTime.value)
+            let lossesBefore = lossCount
+            let damaged = noteDamageLocked(ssrc: ssrc)
+            // The decoder answers late: a key frame given to it after this
+            // picture makes this good too.
+            for (time, losses) in keyFramesInFlight
+            where time > presentationTime.value && losses == lossesBefore {
+                keyFramesInFlight[time] = lossCount
+            }
             lock.unlock()
+            if damaged { onPictureDamaged?() }
             if count == 1 || count.isMultiple(of: 64) {
                 log.warning(
                     "Skipped frame after non-fatal VideoToolbox status=\(status) "
@@ -1218,7 +1325,12 @@ public final class VideoStreamManager: @unchecked Sendable {
         decoder = nil
         pendingRecoveryIDRPresentationTimes.removeAll(keepingCapacity: true)
         _ = markLossLocked(affectedSSRC: nil)
+        // The new decoder has none of the pictures the next ones are made
+        // from.
+        keyFramesInFlight.removeAll()
+        let damaged = noteDamageLocked(ssrc: nil)
         lock.unlock()
+        if damaged { onPictureDamaged?() }
 
         // Waiting here is safe because this method is never invoked from the
         // VideoToolbox callback thread. It drains late callbacks before the
@@ -1387,6 +1499,9 @@ public final class VideoStreamManager: @unchecked Sendable {
             let recoveryIDRArmed = armRecoveryIDRIfNeeded(
                 nalType: nalType ?? .max,
                 presentationTime: pts)
+            if let first = item.nals.first, Self.startsKeyFrame(first) {
+                noteKeyFrameSubmitted(presentationTime: pts)
+            }
             do {
                 try decoderRef.decode(
                     nalUnits: item.nals,

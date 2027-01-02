@@ -37,9 +37,11 @@ struct HEVCStandInPictureWriter {
     /// The NAL unit of a picture with picture order count `order`, made from
     /// the first picture of `keeping` and keeping all of them for the
     /// pictures that come after it. `keeping` is in decreasing order and
-    /// every picture in it comes before `order`.
+    /// every picture in it comes before `order`, but for one by itself, which
+    /// may come after it: a key frame that was lost starts the count again.
     func makePicture(order: Int, keeping: [Int]) -> Data? {
-        guard let reference = keeping.first, reference < order,
+        guard let reference = keeping.first, reference != order,
+              reference < order || keeping.count == 1,
               keeping.count < sequence.maximumDecodedPictures,
               zip(keeping, keeping.dropFirst()).allSatisfy({ $0 > $1 }) else { return nil }
 
@@ -63,12 +65,13 @@ struct HEVCStandInPictureWriter {
         if !sequence.shortTermSets.isEmpty {
             header.flag(false)  // inter_ref_pic_set_prediction_flag
         }
-        header.ue(UInt32(keeping.count))  // num_negative_pics
-        header.ue(0)  // num_positive_pics
+        let isAfter = reference > order
+        header.ue(isAfter ? 0 : UInt32(keeping.count))  // num_negative_pics
+        header.ue(isAfter ? 1 : 0)  // num_positive_pics
         var previous = order
         for (index, kept) in keeping.enumerated() {
-            header.ue(UInt32(previous - kept - 1))  // delta_poc_s0_minus1
-            header.flag(index == 0)  // used_by_curr_pic_s0_flag
+            header.ue(UInt32(abs(previous - kept) - 1))  // delta_poc_s0_minus1, or s1
+            header.flag(index == 0)  // used_by_curr_pic_s0_flag, or s1
             previous = kept
         }
         if sequence.temporalMotionVectorPrediction {

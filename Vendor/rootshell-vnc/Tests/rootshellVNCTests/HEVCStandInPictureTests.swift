@@ -5,9 +5,9 @@ import XCTest
 @testable import RFBRendering
 @testable import rootshellVNC
 
-/// A Mac never sends a lost packet again and never answers a request for a
-/// key frame, so a picture lost on Wi-Fi is gone, and so is every picture
-/// after it to a hardware decoder, which fails the first picture made from a
+/// A Mac never sends a lost packet again, and not every Mac answers a request
+/// for a key frame, so a picture lost on Wi-Fi is gone, and so is every
+/// picture after it to a hardware decoder, which fails the first picture made from a
 /// lost one and makes nothing more. These tests are of what stands in for
 /// such a picture: reading which pictures a picture is made from, and
 /// making the picture before it again.
@@ -309,11 +309,119 @@ final class HEVCStandInPictureTests: XCTestCase {
         XCTAssertEqual(manager.lossStatsSnapshot.picturesWithheld, 0)
     }
 
+    // MARK: - What a stand-in leaves damaged
+
+    /// The decoder goes on after a stand-in, and that was taken for a picture
+    /// that is whole: nothing was asked for, and what was lost stayed missing.
+    func testAPictureStoodInForStaysDamagedUntilAKeyFrameCameOut() throws {
+        let stream = try encodedStream(pictures: 8, width: 192, height: 128)
+        let receiver = StreamReceiver(width: 192, height: 128)
+        defer { receiver.manager.stopStream() }
+        let damaged = Counter()
+        receiver.manager.onPictureDamaged = { damaged.add() }
+
+        receiver.send(stream.parameterSets, endsThePicture: false)
+        stream.pictures[..<3].forEach { receiver.send($0) }
+        receiver.waitForPictures(3)
+        XCTAssertNil(receiver.manager.pictureHealth.damagedSinceNanos)
+
+        receiver.lose(stream.pictures[3..<4])
+        receiver.send(stream.pictures[4])
+        receiver.lose(stream.pictures[5..<6])
+        stream.pictures[6...].forEach { receiver.send($0) }
+        receiver.waitForPictures(6)
+        XCTAssertEqual(receiver.shown, 6, "the decoder goes on")
+        XCTAssertEqual(receiver.manager.lossStatsSnapshot.picturesStoodIn, 2)
+        XCTAssertNotNil(receiver.manager.pictureHealth.damagedSinceNanos)
+        XCTAssertEqual(receiver.manager.pictureHealth.ssrc, 7)
+        XCTAssertEqual(damaged.count, 1, "said once, however much is lost")
+
+        receiver.send(stream.pictures[0])
+        receiver.waitForPictures(7)
+        XCTAssertNil(receiver.manager.pictureHealth.damagedSinceNanos)
+        XCTAssertEqual(receiver.manager.pictureHealth.repairs, 1)
+
+        // Lost again, it is said again.
+        receiver.lose(stream.pictures[1..<2])
+        receiver.send(stream.pictures[2])
+        XCTAssertEqual(damaged.count, 2)
+    }
+
+    /// The next picture after a lost key frame is made from a picture with
+    /// the number of one the decoder has from before. It is not that one.
+    func testALostKeyFrameDoesNotRepair() throws {
+        let stream = try encodedStream(pictures: 4, width: 192, height: 128)
+        let receiver = StreamReceiver(width: 192, height: 128)
+        defer { receiver.manager.stopStream() }
+        receiver.send(stream.parameterSets, endsThePicture: false)
+        receiver.send(stream.pictures[0])
+        receiver.waitForPictures(1)
+        receiver.lose(stream.pictures[0..<1])
+        receiver.send(stream.pictures[1])
+        receiver.settle()
+        XCTAssertNotNil(receiver.manager.pictureHealth.damagedSinceNanos)
+        XCTAssertEqual(receiver.manager.pictureHealth.repairs, 0)
+    }
+
+    /// After a lost key frame the count starts again, and every picture is
+    /// made from one the decoder never had. Asked for after each loss, key
+    /// frames get lost as well, and each stopped the picture until the next.
+    func testPicturesGoOnAfterALostKeyFrame() throws {
+        for firstAfter in [1, 3] {
+            let stream = try encodedStream(pictures: 12, width: 192, height: 128)
+            let receiver = StreamReceiver(width: 192, height: 128)
+            defer { receiver.manager.stopStream() }
+            receiver.send(stream.parameterSets, endsThePicture: false)
+            stream.pictures.forEach { receiver.send($0) }
+            receiver.waitForPictures(12)
+            receiver.lose(stream.pictures[..<firstAfter])
+            stream.pictures[firstAfter...].forEach { receiver.send($0) }
+            receiver.waitForPictures(24 - firstAfter)
+            XCTAssertEqual(receiver.shown, 24 - firstAfter, "all that came is shown")
+            XCTAssertEqual(receiver.manager.lossStatsSnapshot.picturesWithheld, 0)
+            XCTAssertNotNil(receiver.manager.pictureHealth.damagedSinceNanos)
+
+            receiver.send(stream.pictures[0])
+            receiver.waitForPictures(25 - firstAfter)
+            XCTAssertNil(receiver.manager.pictureHealth.damagedSinceNanos)
+        }
+    }
+
+    /// A Mac counts to 2048 and starts over. Late in the count, a new start
+    /// reads as the next round.
+    func testAKeyFrameLostLateInTheCountIsStoodInFor() throws {
+        var tracker = macTracker()
+        tracker.noteGiven(try XCTUnwrap(tracker.examine(firstSlice: Self.macPictures[0])))
+        let late = HEVCReferenceTracker.Picture(
+            order: 1_500, pictureParameterSetID: 0, isIntraRandomAccessPoint: false,
+            verdict: .decodable, references: [], kept: [])
+        tracker.noteGiven(late)
+        let next = HEVCReferenceTracker.Picture(
+            order: 2_050, pictureParameterSetID: 0, isIntraRandomAccessPoint: false,
+            verdict: .missingReference, references: [2_049, 2_048], kept: [2_049, 2_048])
+        XCTAssertEqual(tracker.standIns(before: next), [
+            .init(order: 2_048, keeping: [1_500]), .init(order: 2_049, keeping: [2_048])])
+    }
+
+    func testWhatIsLeftOfAKeyFrameIsNotOne() {
+        XCTAssertTrue(VideoStreamManager.startsKeyFrame(Data([0x28, 0x01, 0xaf])))
+        XCTAssertFalse(VideoStreamManager.startsKeyFrame(Data([0x28, 0x01, 0x2f])), "a later slice")
+        XCTAssertFalse(VideoStreamManager.startsKeyFrame(Data([0x02, 0x01, 0xd0])), "not a key frame")
+        XCTAssertFalse(VideoStreamManager.startsKeyFrame(Data([0x28, 0x01])))
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = 0
+        func add() { lock.withLock { value += 1 } }
+        var count: Int { lock.withLock { value } }
+    }
+
     // MARK: - When nothing can stand in
 
     /// Pictures stand in for four seconds of lost ones at the most. After a
     /// longer outage each picture that comes is made from one that is not
-    /// there, a Mac sends no other key frame, and the last picture shown
+    /// there, a Mac may send no other key frame, and the last picture shown
     /// stayed on the screen until the session ended. Such a stream is noticed
     /// and asked for again, and the new one is shown.
     func testAStreamWhosePicturesCannotBeMadeIsAskedForAgain() throws {

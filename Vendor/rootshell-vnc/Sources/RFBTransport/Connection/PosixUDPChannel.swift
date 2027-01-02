@@ -315,6 +315,13 @@ public actor PosixUDPChannel {
             localAddr.sin_family = sa_family_t(AF_INET)
             localAddr.sin_port = (requestedLocalPort ?? 0).bigEndian
             localAddr.sin_addr = in_addr(s_addr: INADDR_ANY)
+            #if DEBUG
+            // A Mac that shows itself has to send to another address than the
+            // one it sends from: both ends use the same port.
+            if let source = ProcessInfo.processInfo.environment["ROOTSHELL_VNC_TEST_UDP_SOURCE"] {
+                localAddr.sin_addr = in_addr(s_addr: inet_addr(source))
+            }
+            #endif
             bindResult = withUnsafePointer(to: &localAddr) { ptr in
                 ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
                     bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
