@@ -67,6 +67,13 @@ struct SessionScreen: View {
 
     private var display: ExternalDisplay { .shared }
 
+    /// Whether the session is to be kept in landscape. Not while the phone
+    /// is the keyboard and trackpad of a laptop, which is upright when half
+    /// open, or has its desktop on another display.
+    private var wantsLandscape: Bool {
+        model.settings.keepsSessionsInLandscape && !display.isConnected && !bridge.hingeIsPartiallyOpen
+    }
+
     /// Whether something is open over the session.
     private var isCovered: Bool {
         showsSettings || proOccasion != nil || showsTypeText || showsFiles || showsFilePicker || screenshotURL != nil
@@ -113,6 +120,14 @@ struct SessionScreen: View {
             if isHalfOpen || deckChoice == false {
                 deckChoice = nil
             }
+        }
+        // From the start, and not once connected: the desktop is asked for in
+        // the shape the screen has then.
+        .onChange(of: wantsLandscape, initial: true) { _, wantsLandscape in
+            SessionOrientation.shared.window(windowID, wantsLandscape: wantsLandscape)
+        }
+        .onDisappear {
+            SessionOrientation.shared.window(windowID, wantsLandscape: false)
         }
         .curtainPrompt(for: session, isPresented: $showsCurtainPrompt)
         .sheet(isPresented: $showsSettings) {

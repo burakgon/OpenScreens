@@ -38,6 +38,7 @@ private struct Preferences: Equatable {
     var alwaysShowsToolbarInFullScreen: Bool
     var opensSessionsInTabs: Bool
     var keepsDisplayAwake: Bool
+    var keepsSessionsInLandscape: Bool
     var confirmsDisconnect: Bool
     var hapticFeedback: Bool
     var sessionControlsEdge: SessionControlsEdge
@@ -65,6 +66,7 @@ private struct Preferences: Equatable {
         alwaysShowsToolbarInFullScreen = settings.alwaysShowsToolbarInFullScreen
         opensSessionsInTabs = settings.opensSessionsInTabs
         keepsDisplayAwake = settings.keepsDisplayAwake
+        keepsSessionsInLandscape = settings.keepsSessionsInLandscape
         confirmsDisconnect = settings.confirmsDisconnect
         hapticFeedback = settings.hapticFeedback
         sessionControlsEdge = settings.sessionControlsEdge
@@ -105,6 +107,7 @@ struct AppSettingsTests {
         settings.alwaysShowsToolbarInFullScreen = true
         settings.opensSessionsInTabs = true
         settings.keepsDisplayAwake = false
+        settings.keepsSessionsInLandscape = true
         settings.confirmsDisconnect = true
         settings.hapticFeedback = false
         settings.sessionControlsEdge = .bottom
@@ -139,6 +142,7 @@ struct AppSettingsTests {
         #expect(!settings.alwaysShowsToolbarInFullScreen)
         #expect(!settings.opensSessionsInTabs)
         #expect(settings.keepsDisplayAwake)
+        #expect(!settings.keepsSessionsInLandscape)
         #expect(!settings.confirmsDisconnect)
         #expect(settings.hapticFeedback)
         // Out of the top, over the menu bar, and put away when not in use:
@@ -176,6 +180,7 @@ struct AppSettingsTests {
         #expect(changed.alwaysShowsToolbarInFullScreen != untouched.alwaysShowsToolbarInFullScreen)
         #expect(changed.opensSessionsInTabs != untouched.opensSessionsInTabs)
         #expect(changed.keepsDisplayAwake != untouched.keepsDisplayAwake)
+        #expect(changed.keepsSessionsInLandscape != untouched.keepsSessionsInLandscape)
         #expect(changed.confirmsDisconnect != untouched.confirmsDisconnect)
         #expect(changed.hapticFeedback != untouched.hapticFeedback)
         #expect(changed.sessionControlsEdge != untouched.sessionControlsEdge)

@@ -31,6 +31,8 @@ final class SessionUITests: XCTestCase {
         app.launchEnvironment["OPENSCREENS_DATA_DIR"] = data.path
         app.launchEnvironment["OPENSCREENS_CONNECT"] = "vnc://127.0.0.1:\(port)"
         app.launchEnvironment["OPENSCREENS_KIND"] = "linux"
+        // Settings outlast a launch, and one test turns this on.
+        app.launchEnvironment["OPENSCREENS_LANDSCAPE"] = "0"
         self.app = app
     }
 
@@ -567,6 +569,30 @@ final class SessionUITests: XCTestCase {
         connect.tap()
         let connected = await locked.waitForEvents(timeout: .seconds(20)) { $0.contains(.connected) }
         XCTAssertTrue(connected, "the password did not get there")
+    }
+
+    /// A phone held upright all along: the session is on its side, and what
+    /// is behind it is not.
+    func testASessionKeptInLandscapeTurnsAPhoneHeldUpright() async throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "An iPad does not let an app turn its window.")
+        XCUIDevice.shared.orientation = .portrait
+        app.launchEnvironment["OPENSCREENS_LANDSCAPE"] = "1"
+        let canvas = try await launch(touch: "touch")
+        XCTAssertGreaterThan(canvas.frame.width, canvas.frame.height, "the session is upright")
+
+        // Turned, and turned back: it stays on its side.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCUIDevice.shared.orientation = .portrait
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertGreaterThan(canvas.frame.width, canvas.frame.height, "turning the phone took the session with it")
+
+        showControls()
+        app.buttons["Disconnect"].firstMatch.tap()
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "the session did not close")
+        try await Task.sleep(for: .seconds(1.5))
+        let window = app.windows.firstMatch.frame
+        XCTAssertGreaterThan(window.height, window.width, "the library stayed on its side")
     }
 
     func testDisconnectingClosesTheConnection() async throws {

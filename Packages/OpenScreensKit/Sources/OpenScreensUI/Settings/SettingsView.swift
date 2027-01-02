@@ -165,6 +165,10 @@ struct GeneralSettingsPane: View {
                 #endif
                 Toggle("Keep This Device Awake While Connected", isOn: $settings.keepsDisplayAwake)
                 #if os(iOS)
+                // An iPad does not let an app turn its window.
+                if UIDevice.current.userInterfaceIdiom == .phone {
+                    Toggle("Keep Sessions in Landscape", isOn: $settings.keepsSessionsInLandscape)
+                }
                 // A Mac's session ends with its window, which is not closed
                 // by a stray touch.
                 Toggle("Ask Before Disconnecting", isOn: $settings.confirmsDisconnect)

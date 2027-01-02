@@ -38,6 +38,7 @@ import SwiftUI
 ///     OPENSCREENS_DECK=1                              start with the trackpad deck out
 ///     OPENSCREENS_PICTURE_IN_PICTURE=onDemand|automatic|off   how a session goes into Picture in Picture
 ///     OPENSCREENS_STATISTICS=1                        show the statistics overlay
+///     OPENSCREENS_LANDSCAPE=1|0                       keep the session in landscape on iPhone
 ///     OPENSCREENS_SECTION=favorites|recents|nearby|tailscale   open the library there
 ///     OPENSCREENS_TRUST_HOST_KEY=1                    accept the SSH server's key when asked
 ///     OPENSCREENS_SESSION_CHOICE=own|console|none     answer a Mac someone else is using (console unless set)
@@ -138,6 +139,9 @@ enum DebugAutomation {
         setvbuf(stdout, nil, _IOLBF, 0)
         if environment["OPENSCREENS_STATISTICS"] == "1" {
             model.settings.showsStatisticsOverlay = true
+        }
+        if let landscape = environment["OPENSCREENS_LANDSCAPE"] {
+            model.settings.keepsSessionsInLandscape = landscape == "1"
         }
         if let always = environment["OPENSCREENS_ALWAYS_TOOLBAR"] {
             model.settings.alwaysShowsToolbarInFullScreen = always == "1"

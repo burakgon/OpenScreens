@@ -73,6 +73,12 @@ public final class AppSettings {
         didSet { defaults.set(keepsDisplayAwake, forKey: Key.keepsAwake) }
     }
 
+    /// Keep a session in landscape on iPhone, however the phone is held and
+    /// whether or not its rotation is locked.
+    public var keepsSessionsInLandscape: Bool {
+        didSet { defaults.set(keepsSessionsInLandscape, forKey: Key.keepsSessionsInLandscape) }
+    }
+
     public var confirmsDisconnect: Bool {
         didSet { defaults.set(confirmsDisconnect, forKey: Key.confirmsDisconnect) }
     }
@@ -249,6 +255,7 @@ public final class AppSettings {
         alwaysShowsToolbarInFullScreen = defaults.bool(forKey: Key.alwaysShowsToolbarInFullScreen)
         opensSessionsInTabs = defaults.bool(forKey: Key.opensSessionsInTabs)
         keepsDisplayAwake = defaults.object(forKey: Key.keepsAwake) as? Bool ?? true
+        keepsSessionsInLandscape = defaults.bool(forKey: Key.keepsSessionsInLandscape)
         confirmsDisconnect = defaults.bool(forKey: Key.confirmsDisconnect)
         hapticFeedback = defaults.object(forKey: Key.haptics) as? Bool ?? true
         showsMenuBarItem = defaults.bool(forKey: Key.menuBarItem)
@@ -294,6 +301,7 @@ public final class AppSettings {
         alwaysShowsToolbarInFullScreen = fresh.alwaysShowsToolbarInFullScreen
         opensSessionsInTabs = fresh.opensSessionsInTabs
         keepsDisplayAwake = fresh.keepsDisplayAwake
+        keepsSessionsInLandscape = fresh.keepsSessionsInLandscape
         confirmsDisconnect = fresh.confirmsDisconnect
         hapticFeedback = fresh.hapticFeedback
         showsMenuBarItem = fresh.showsMenuBarItem
@@ -334,6 +342,7 @@ public final class AppSettings {
         static let alwaysShowsToolbarInFullScreen = "alwaysShowsToolbarInFullScreen"
         static let opensSessionsInTabs = "opensSessionsInTabs"
         static let keepsAwake = "keepsDisplayAwake"
+        static let keepsSessionsInLandscape = "keepsSessionsInLandscape"
         static let confirmsDisconnect = "confirmsDisconnect"
         static let haptics = "hapticFeedback"
         static let menuBarItem = "showsMenuBarItem"
@@ -370,6 +379,7 @@ public final class AppSettings {
         static let all = [
             defaultConnection, libraryLayout, libraryCardSize, groupsLibraryByTag, librarySort, showsNearby, savesPreviews,
             showsStatistics, alwaysShowsToolbarInFullScreen, opensSessionsInTabs, keepsAwake, confirmsDisconnect, haptics, toolbarItems,
+            keepsSessionsInLandscape,
             customShortcuts, requiresAuthentication, syncsWithICloud, tailscaleEnabled,
             tailnet, hidesOfflineTailscale, mcpServerEnabled, mcpServerPort, menuBarItem, controlsEdge, keepsControlsVisible,
             computersWithoutHighPerformance, computersWithOwnSession,
